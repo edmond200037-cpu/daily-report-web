@@ -27,5 +27,19 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        // 穩定的第三方程式碼獨立成塊，只改應用程式碼的版本不必重下載。
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react';
+          if (id.includes('@astryxdesign')) return 'vendor-astryx';
+          if (id.includes('@supabase')) return 'vendor-supabase';
+          return undefined;
+        },
+      },
+    },
+  },
   test: { environment: 'node', include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'] },
 });

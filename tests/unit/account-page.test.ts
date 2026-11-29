@@ -1,5 +1,6 @@
 
 import { appSource } from './helpers/app-source';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { accountMarkup as renderAccountPage, appState } from './helpers/react-settings';
 import { oauthRedirectUrl } from '../../src/auth/auth-service';
@@ -106,6 +107,13 @@ describe('共用工地帳號頁', () => {
   it('共用工地使用 Astryx 元件並保留清楚標籤', () => {
     const html = renderAccountPage({ view: 'account', auth: { enabled: true, session: null, user: null }, sites: [], activeSiteId: null, pendingCount: 0, requests: [], members: [], feedback: '', error: '' });
     expect(html).toContain('astryx-button'); expect(html).toContain('data-size="lg"'); expect(html).toContain('使用 Google 登入');
+  });
+
+  it('首屏不等待帳號網路讀取，只在背景載入一次', () => {
+    expect(readFileSync('src/app/application.ts', 'utf8')).not.toContain('await refreshAccount()');
+    expect(main).toContain('accountLoad ??= refreshAccount().then(');
+    expect(main).toContain('if (!appState.accountLoadCoreReady) { accountLoad = undefined; return; }');
+    expect(main).toContain('if (storedAuth) appState.accountAuth = { enabled: true, session: storedAuth, user: storedAuth.user };');
   });
 
   it('點共用工地先渲染載入骨架，背景讀取完成才替換資料', () => {
