@@ -89,7 +89,7 @@ export async function syncActiveSiteNow(): Promise<SyncRunResult | null> {
     return result;
   } catch (error) {
     appState.syncFeedback = error instanceof Error ? `同步失敗：${error.message}` : '同步失敗，請查看共用工地的診斷資訊。';
-    appState.accountError = appState.syncFeedback;
+    appState.accountLoadError = appState.syncFeedback;
     return null;
   } finally { appState.syncInFlight = false; }
 }

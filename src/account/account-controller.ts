@@ -26,7 +26,7 @@ export async function selectSharedSiteFromWorkspace(siteId: string): Promise<voi
 }
 export async function refreshAccount(onProgress?: () => void): Promise<void> {
   const version = ++appState.accountLoadVersion;
-  appState.accountError = '';
+  appState.accountLoadError = '';
   appState.accountLoadEvents = [];
   appState.accountLoadStartedAt = Date.now();
   appState.accountLoadCoreReady = false;
@@ -55,6 +55,7 @@ export async function refreshAccount(onProgress?: () => void): Promise<void> {
   try {
     const auth = await run('帳號驗證', loadAuthSnapshot());
     if (!current()) return;
+    if (auth.user && !appState.accountAuth.user) appState.accountError = '';
     appState.accountAuth = auth;
     if (!auth.user) {
       appState.accountSites = []; appState.accountRequests = []; appState.accountMembers = []; appState.accountActiveSiteId = null; appState.accountActiveSiteRole = null;
@@ -87,14 +88,14 @@ export async function refreshAccount(onProgress?: () => void): Promise<void> {
     if (!current()) return;
     appState.accountLoadExtrasPending = false;
     appState.accountLoadStage = null;
-    if (optional.some((result) => result.status === 'rejected')) appState.accountError = '部分工地資料讀取失敗或逾時；可查看偵錯資訊並重新讀取。';
+    if (optional.some((result) => result.status === 'rejected')) appState.accountLoadError = '部分工地資料讀取失敗或逾時；可查看偵錯資訊並重新讀取。';
     onProgress?.();
   } catch (error) {
     if (!current()) return;
     appState.accountLoadStage = null;
     appState.accountLoadExtrasPending = false;
     const timeout = error instanceof AccountLoadTimeoutError;
-    appState.accountError = timeout ? '讀取共用工地超過 15 秒，請查看偵錯資訊並重新讀取。' : '無法讀取共用工地，請查看偵錯資訊並重新讀取。';
+    appState.accountLoadError = timeout ? '讀取共用工地超過 15 秒，請查看偵錯資訊並重新讀取。' : '無法讀取共用工地，請查看偵錯資訊並重新讀取。';
     onProgress?.();
   }
 }
@@ -108,10 +109,11 @@ export function bindAccountEvents(): void {
     if (appState.accountActionBusy) return;
     appState.accountActionBusy = true;
     notifyReact();
-    appState.accountFeedback = ''; appState.accountError = '';
+    const previousError = appState.accountError;
+    appState.accountFeedback = '';
     try {
       if (button.dataset.accountAction === 'retry-load-account') {
-        const token = ++appState.renderToken; appState.accountError = ''; renderAccountLoading();
+        const token = ++appState.renderToken; renderAccountLoading();
         await refreshAccount(() => { if (token !== appState.renderToken || parseRoute(location.hash).module !== 'account') return; if (appState.accountLoadCoreReady) renderAccountLoaded(); else renderAccountLoading(); });
         return;
       }
@@ -133,13 +135,14 @@ export function bindAccountEvents(): void {
         renderAccountLoaded();
         return;
       }
-      if (button.dataset.accountAction === 'sign-in') { await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]); await signInWithGoogle(); return; }
+      if (button.dataset.accountAction === 'sign-in') { await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]); await signInWithGoogle(); appState.accountError = ''; return; }
       if (button.dataset.accountAction === 'sign-out') { await switchActiveDataPartition(signOut); appState.accountSites = []; appState.accountActiveSiteId = null; appState.accountActiveSiteRole = null; appState.accountFeedback = '已登出並切回本機草稿與記憶資料；共用工地快取仍保留在此裝置。'; }
       if (button.dataset.accountAction === 'copy-join-code' && button.dataset.siteId) {
         const site = appState.accountSites.find((row) => row.id === button.dataset.siteId);
         if (!site) { appState.accountError = '找不到此工地的加入碼，請重新載入頁面後再試。'; await renderApp(); return; }
         try {
           await navigator.clipboard.writeText(site.joinCode);
+          appState.accountError = '';
           appState.accountFeedback = `已複製「${site.name}」加入碼`;
           await renderApp();
         } catch {
@@ -258,7 +261,7 @@ export function bindAccountEvents(): void {
         await removeSiteMember(memberSiteId, memberUserId); appState.accountFeedback = '成員已移除。';
       }
     } catch (error) { appState.accountError = error instanceof Error ? error.message : '帳號操作失敗。'; }
-    finally { appState.accountActionBusy = false; notifyReact(); }
+    finally { if (appState.accountFeedback && appState.accountError === previousError) appState.accountError = ''; appState.accountActionBusy = false; notifyReact(); }
     await renderApp();
   });
   app.addEventListener('submit', async (event) => {
@@ -269,7 +272,7 @@ export function bindAccountEvents(): void {
     const values = new FormData(form);
     appState.accountActionBusy = true;
     notifyReact();
-    appState.accountFeedback = ''; appState.accountError = '';
+    appState.accountFeedback = '';
     try {
       if (form.dataset.accountForm === 'create-site') {
         const result = await createSharedSite(String(values.get('name') ?? ''));
@@ -280,6 +283,7 @@ export function bindAccountEvents(): void {
         await requestSiteAccess(String(values.get('joinCode') ?? ''));
         appState.accountFeedback = '加入申請已送出，請由工地管理員核准。';
       }
+      appState.accountError = '';
     } catch (error) { appState.accountError = error instanceof Error ? error.message : '工地操作失敗。'; }
     finally { appState.accountActionBusy = false; notifyReact(); }
     await renderApp();

@@ -95,7 +95,7 @@ export function AccountRoute() {
   const debug = appState.renderedRoute?.page === 'debug';
   const state: AccountPageState = { view: debug ? 'debug' : 'account', syncing: appState.syncInFlight, auth: appState.accountAuth, sites: appState.accountSites, activeSiteId: appState.accountActiveSiteId, pendingCount: appState.accountPendingCount, requests: appState.accountRequests, members: appState.accountMembers, feedback: appState.accountFeedback, error: appState.accountError, diagnostics: appState.accountSyncDiagnostics, operations: appState.accountSyncOperations, operationsStatus: appState.accountQueueStatus, conflicts: appState.accountConflictReviews, importPreview: appState.memoryImportSiteId === appState.accountActiveSiteId ? appState.memoryImportPreview : null, recoveryPreview: appState.syncRecoverySiteId === appState.accountActiveSiteId ? appState.syncRecoveryPreview : null };
   return <SettingsFrame title={debug ? '同步診斷' : '共用工地'}>
-    {state.feedback && <Text role="status">{state.feedback}</Text>}{state.error && <Text role="alert">{state.error}</Text>}
+    {state.feedback && <Text role="status">{state.feedback}</Text>}{(state.error || appState.accountLoadError) && <Text role="alert">{[state.error, appState.accountLoadError].filter(Boolean).join('；')}</Text>}
     {!appState.accountLoadCoreReady ? <Text role="status">正在載入共用工地…目前階段：{appState.accountLoadStage ?? '準備中'}。超過 15 秒將顯示錯誤與重試。</Text> : debug ? <SyncDiagnosticsContent state={state} /> : <SharedSiteContent state={state} />}
     {appState.accountLoadExtrasPending && <Text role="status">工地已可使用，成員與同步診斷仍在載入…</Text>}
     {action('重新讀取', 'retry-load-account')}{debug && <DebugPanel />}

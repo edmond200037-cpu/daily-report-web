@@ -91,6 +91,8 @@ class AppState {
   accountMembers: SiteMemberSummary[] = [];
   accountFeedback = '';
   accountError = '';
+  // 載入重試只重設自己的錯誤；回呼與操作錯誤保留到成功操作。
+  accountLoadError = '';
   accountSyncDiagnostics: SyncOperation[] = [];
   accountSyncOperations: SyncOperation[] = [];
   accountConflictReviews: ConflictReview[] = [];
