@@ -35,7 +35,7 @@ export function SuggestInput({ label, value, onChange, onPick, onCommit, searchS
     onPick(item);
   };
   return (
-    <VStack gap={1}>
+    <VStack style={{ position: 'relative' }}>
       <TextInput
         label={label}
         size="lg"
@@ -73,10 +73,17 @@ export function SuggestInput({ label, value, onChange, onPick, onCommit, searchS
           }
         }}
       />
+      {/* Absolutely placed under the field so it overlays the content below instead of pushing the form down. */}
       {rows.length > 0 && (
         // Keep focus in the field while a row is pressed so blur does not close the list first.
         // shortcut: List always renders role="list" inside this listbox; upgrade when Astryx offers a listbox.
-        <VStack id={listId} role="listbox" aria-label={`${label}建議`} onPointerDown={(event) => event.preventDefault()}>
+        <VStack
+          id={listId}
+          role="listbox"
+          aria-label={`${label}建議`}
+          onPointerDown={(event) => event.preventDefault()}
+          style={{ position: 'absolute', insetBlockStart: '100%', insetInline: 0, zIndex: 1, background: 'var(--color-background-popover)', border: '1px solid var(--color-border-emphasized)' }}
+        >
           <List hasDividers>
             {rows.map((row, index) => (
               <ListItem
