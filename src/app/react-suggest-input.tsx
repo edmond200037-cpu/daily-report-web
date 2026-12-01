@@ -82,7 +82,7 @@ export function SuggestInput({ label, value, onChange, onPick, onCommit, searchS
           role="listbox"
           aria-label={`${label}建議`}
           onPointerDown={(event) => event.preventDefault()}
-          style={{ position: 'absolute', insetBlockStart: '100%', insetInline: 0, zIndex: 1, background: 'var(--color-background-popover)', border: '1px solid var(--color-border-emphasized)' }}
+          style={{ position: 'absolute', insetBlockStart: '100%', insetInline: 0, zIndex: 1, background: 'var(--color-background-popover)', border: '1px solid var(--color-border-emphasized)', borderRadius: 'var(--radius-element)', overflow: 'hidden' }}
         >
           <List hasDividers>
             {rows.map((row, index) => (
