@@ -61,6 +61,7 @@ describe('React 日報輸入區', () => {
     appState.justAddedEntry = { kind: 'special', id: special.id };
     const html = renderToStaticMarkup(<DailyInputs />);
     expect(html.match(/aria-label="輸出預覽"/g)).toHaveLength(3);
+    expect(html.match(/aria-expanded="true" aria-controls=/g)).toHaveLength(3);
     for (const output of [
       previewTradeEntry(appState.daily.report, trade.id),
       previewMaterialEntry(appState.daily.report, appState.materialEditor!.value),
@@ -78,6 +79,10 @@ describe('React 日報輸入區', () => {
       expect(panel.slice(0, footerStart)).not.toContain('aria-label="輸出預覽"');
       const footer = panel.slice(footerStart).split('</footer>')[0];
       expect(footer).toContain('aria-label="輸出預覽"');
+      expect(footer).toContain('aria-expanded="true"');
+      const controlledId = footer.match(/aria-expanded="true" aria-controls="([^"]+)"/)?.[1];
+      expect(controlledId).toBeTruthy();
+      expect(footer).toContain(`id="${controlledId}"`);
       const action = ['finish-entry', 'save-material', 'save-contact'][index];
       expect(footer.indexOf('aria-label="輸出預覽"')).toBeLessThan(footer.indexOf(`data-daily-action="${action}"`));
       expect(footer).toContain('max-height:30dvh;overflow-y:auto;min-height:0');

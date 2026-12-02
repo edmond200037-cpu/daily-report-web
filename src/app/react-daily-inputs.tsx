@@ -7,6 +7,7 @@ import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Button } from '@astryxdesign/core/Button';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -352,10 +353,28 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
 }
 
 function EntryPreview({ text, emptyMessage = '填寫必要欄位後，這裡會顯示這筆的輸出文字。' }: { text: string; emptyMessage?: string }) {
+  const [isOpen, setIsOpen] = useState(true);
+  const firstLine = (text || emptyMessage).split(/\r?\n/)[0];
   return (
-    <VStack gap={2} as="section" aria-label="輸出預覽" style={{ maxHeight: '30dvh', overflowY: 'auto', minHeight: 0 }}>
-      <Heading level={3}>輸出預覽</Heading>
-      {text ? <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{text}</pre> : <Text>{emptyMessage}</Text>}
+    <VStack gap={2} as="section" aria-label="輸出預覽" data-entry-preview="" style={{ maxHeight: '30dvh', overflowY: 'auto', minHeight: 0 }}>
+      <style>{`@media (prefers-reduced-motion: reduce) {
+        [data-entry-preview] *, [data-entry-preview] *::before, [data-entry-preview] *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }`}</style>
+      <Collapsible
+        isOpen={isOpen}
+        onOpenChange={setIsOpen}
+        trigger={
+          <HStack gap={2} vAlign="center" style={{ minHeight: 'var(--spacing-12)', minWidth: 0 }}>
+            <Text weight="semibold" style={{ flexShrink: 0 }}>輸出預覽</Text>
+            {!isOpen && <Text style={{ width: 0, flexGrow: 1, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{firstLine}</Text>}
+          </HStack>
+        }
+      >
+        {text ? <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{text}</pre> : <Text>{emptyMessage}</Text>}
+      </Collapsible>
     </VStack>
   );
 }
