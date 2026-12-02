@@ -152,6 +152,7 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     expect(container.props.style.position).toBe('relative');
     expect(children[1].props.style).toMatchObject({ position: 'absolute', insetBlockStart: '100%', insetInline: 0 });
     expect(elements(children[1]).some((element) => element.props.label === '新增「梁筋」到工項')).toBe(true);
+    expect(byLabel(elements(children[1]), '新增「梁筋」到工項').props.variant).toBe('secondary');
     expect([...render(), ...tree].some((element) => element.props['data-master-add-bar'] !== undefined)).toBe(false);
   });
   it('詳細頁刪除與關閉位於獨立底部區，群組只在可捲動內容內', () => {

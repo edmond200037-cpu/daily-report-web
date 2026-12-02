@@ -77,7 +77,7 @@ function MasterGroup({ group, query, onQuery, isActive, onActivate, onDeactivate
         }} />
       {canAdd && <VStack gap={0} data-master-add-popup style={{ position: 'absolute', insetBlockStart: '100%', insetInline: 0, zIndex: 2, background: 'var(--color-background-popover)', borderRadius: 'var(--radius-element)', overflow: 'hidden' }}>
         <Divider />
-        <Button label={`新增「${query}」到${group.label}`} size="lg" variant="primary" width="100%"
+        <Button label={`新增「${query}」到${group.label}`} size="lg" variant="secondary" width="100%"
           style={{ minHeight: 'var(--spacing-12)', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
           isDisabled={isBusy} onPointerDown={(event) => event.preventDefault()} onClick={() => { void submit(); }} />
       </VStack>}
