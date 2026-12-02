@@ -1,3 +1,5 @@
+import { TradeSettings } from './react-settings-trades';
+import { MaterialsSettings } from './react-settings-materials';
 import { useRef, useState, type ReactNode } from 'react';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -6,17 +8,11 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { Button } from '@astryxdesign/core/Button';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { List, ListItem } from '@astryxdesign/core/List';
-import { createReorderable } from '@astryxdesign/core';
-import { reorderMaterialTypes } from '../data/daily-repository';
-import { renderApp } from '../main';
-import { isReadOnlySite } from './sync-runtime';
 import { appState, settingsState, memoryReviewState } from './state';
 import { notifyReact } from './react-store';
 import { sectionLabels, memoryCandidateLabels, floorRangeText, debugSnapshot } from '../settings/views/settings-view';
 import { groupMemoryCandidates, confirmationSelection, rejectionSelection, memoryCandidateImpact } from '../settings/memory-review';
-import { searchTradeManagement } from '../settings/trade-management';
 import { APP_VERSION } from '../version';
-import type { NamedMemory } from '../data/daily-repository';
 
 export const preStyle = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' } as const;
 export function SettingsFrame({ title, children, home = false }: { title: string; children: ReactNode; home?: boolean }) {
@@ -55,62 +51,11 @@ export function NameForm({ label, row, children }: { label: string; row?: NameRo
 function DeleteMemory({ row, kind }: { row: NameRow; kind: string }) {
   return <Button size="lg" label="刪除" variant="destructive" data-settings-action="delete" data-settings-kind={kind} data-id={row.id} data-name={row.name} />;
 }
-function ManagedRows({ rows, kind, label }: { rows: NameRow[]; kind: string; label: string }) {
+export function ManagedRows({ rows, kind, label }: { rows: NameRow[]; kind: string; label: string }) {
   return <List hasDividers>{rows.map((row) => <ListItem key={row.id} label={settingsState.editingId === row.id ? <NameForm label={label} row={row}>
     {kind === 'templates' ? <Button label="刪除" size="lg" variant="destructive" data-settings-action="delete-template" data-id={row.id} data-name={row.name} /> : <DeleteMemory row={row} kind={kind} />}
   </NameForm> : <Button label={row.name} size="lg" variant="ghost" data-settings-action={kind === 'tasks' ? 'edit-task' : kind === 'vendors' ? 'edit-vendor' : 'edit'} data-id={row.id} />}
   description={kind === 'locations' ? floorRangeText(row) : undefined} />)}</List>;
-}
-function TradeSettings({ query }: { query: string }) {
-  const results = searchTradeManagement(appState.settingsTrades, appState.settingsAllTasks, query);
-  const subgroup = (kind: 'tasks' | 'vendors', label: string, rows: NamedMemory[]) => <VStack gap={3} as="section" aria-label={label}>
-    <Heading level={3}>{label}</Heading><Button label={`新增${label}`} size="lg" data-settings-action={kind === 'tasks' ? 'add-task' : 'add-vendor'} />
-    {settingsState.adding && settingsState.editingKind === kind && <NameForm label={`${label}名稱`} />}
-    <ManagedRows rows={rows} label={`${label}名稱`} kind={kind} />
-  </VStack>;
-  return <VStack gap={4}>
-    <Button label="新增工種" size="lg" data-settings-action="add-trade" />
-    {settingsState.adding && settingsState.editingKind === 'trade' && <NameForm label="工種名稱" />}
-    <List hasDividers>{results.map(({ trade, matchingTasks, nameMatches }) => <ListItem key={trade.id} label={<VStack gap={3}>
-      <Button label={`${trade.name}｜${appState.settingsAllTasks.filter((row) => row.tradeTypeId === trade.id).length} 工項 · ${appState.settingsAllVendors.filter((row) => row.tradeTypeId === trade.id).length} 廠商`} size="lg" variant="ghost" data-settings-action="toggle-trade-tasks" data-trade-type-id={trade.id} aria-expanded={settingsState.selectedTradeTypeId === trade.id} />
-      {settingsState.selectedTradeTypeId === trade.id && <>
-        {subgroup('tasks', '工項', query && !nameMatches ? matchingTasks : appState.settingsAllTasks.filter((row) => row.tradeTypeId === trade.id))}
-        {subgroup('vendors', '廠商', appState.settingsAllVendors.filter((row) => row.tradeTypeId === trade.id))}
-        {settingsState.editingKind === 'trade' && settingsState.editingId === trade.id ? <NameForm label="工種名稱" row={trade}><Button label="刪除工種" size="lg" variant="destructive" data-settings-action="delete-trade" data-trade-type-id={trade.id} /></NameForm> : <Button label="編輯工種名稱" size="lg" data-settings-action="edit-trade" data-trade-type-id={trade.id} />}
-      </>}
-    </VStack>} />)}</List>
-    {!results.length && <Text>找不到符合的工種或工項。</Text>}
-  </VStack>;
-}
-function MaterialValueForm({ id, initial }: { id: string; initial: string }) {
-  const [value, setValue] = useState(initial);
-  return <form data-material-item-form={id}><VStack gap={3}><TextInput label="記憶值" htmlName="value" size="lg" value={value} onChange={setValue} /><Button label="儲存" size="lg" type="submit" /><Button label="取消" size="lg" data-material-action="cancel-item" /><Button label="刪除" variant="destructive" size="lg" data-material-action="delete-item" data-id={id} /></VStack></form>;
-}
-function MaterialsSettings({ query }: { query: string }) {
-  const [error, setError] = useState('');
-  const reorderable = createReorderable({
-    isReorderable: () => !query && !isReadOnlySite(),
-    onReorder: ({ key, to }) => {
-      const ids = appState.materialTypes.map((row) => row.id);
-      const from = ids.indexOf(String(key));
-      if (from < 0 || from === to) return;
-      ids.splice(to, 0, ...ids.splice(from, 1));
-      void reorderMaterialTypes(ids).then(() => renderApp()).catch(() => setError('排序儲存失敗，已恢復原順序。'));
-    },
-  });
-  return <VStack gap={4}>
-    {error && <Text role="alert">{error}</Text>}
-    <Button label="新增材料類型" size="lg" data-settings-action="add-material-type" />
-    {settingsState.adding && <NameForm label="材料類型名稱" />}
-    <List hasDividers reorderable={reorderable}>{appState.materialTypes.filter((row) => row.name.includes(query)).map((row) => <ListItem key={row.id} itemKey={row.id} label={<VStack gap={3}>
-      <Button label={row.name} size="lg" data-material-action="toggle-type" data-id={row.id} aria-expanded={settingsState.expandedMaterialTypeId === row.id} />
-      {settingsState.expandedMaterialTypeId === row.id && <>
-        {settingsState.editingId === row.id ? <NameForm label="材料類型名稱" row={row} /> : <Button label="重新命名類型" size="lg" data-settings-action="edit" data-id={row.id} />}
-        <Button label="刪除類型" size="lg" variant="destructive" data-settings-action="delete-material-type" data-id={row.id} />
-        {([['itemName', '品名'], ['specification', '規格'], ['supplier', '供應商'], ['unit', '單位']] as const).map(([field, label]) => <VStack gap={2} key={field}><Heading level={3}>{label}</Heading><List hasDividers>{appState.settingsMaterialMemory.filter((item) => item.materialTypeId === row.id && item.fieldType === field).map((item) => <ListItem key={item.id} label={settingsState.editingMaterialItemId === item.id ? <MaterialValueForm id={item.id} initial={item.value} /> : <Button label={item.value} size="lg" data-material-action="edit-item" data-id={item.id} />} />)}</List></VStack>)}
-      </>}
-    </VStack>} />)}</List>
-  </VStack>;
 }
 export function MasterSettings() {
   const [query, setQuery] = useState('');
