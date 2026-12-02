@@ -61,7 +61,7 @@ describe('React 日報輸入區', () => {
     appState.justAddedEntry = { kind: 'special', id: special.id };
     const html = renderToStaticMarkup(<DailyInputs />);
     expect(html.match(/<section[^>]*aria-label="輸出預覽"/g)).toHaveLength(3);
-    expect(html.match(/role="heading" aria-level="3" aria-label="輸出預覽"/g)).toHaveLength(3);
+    expect(html.match(/<h3[^>]*aria-label="輸出預覽"/g)).toHaveLength(3);
     expect(html.match(/aria-expanded="true" aria-controls=/g)).toHaveLength(3);
     for (const output of [
       previewTradeEntry(appState.daily.report, trade.id),
@@ -83,6 +83,18 @@ describe('React 日報輸入區', () => {
       expect(footer).toContain('aria-expanded="true"');
       expect(footer).toMatch(/<button[^>]*aria-expanded="true"[^>]*aria-controls=/);
       expect(footer).not.toContain('<style');
+      const heading = footer.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/);
+      expect(heading).toBeTruthy();
+      expect(heading![1]).toMatch(/^<button\b[\s\S]*<\/button>$/);
+      expect(heading![1].match(/<button\b/g)).toHaveLength(1);
+      expect(heading![1]).not.toContain('<pre');
+      const output = [
+        previewTradeEntry(appState.daily.report, trade.id),
+        previewMaterialEntry(appState.daily.report, appState.materialEditor!.value),
+        previewContactEntry(appState.daily.report, appState.contactEditor!),
+      ][index];
+      expect(heading![1]).not.toContain(output);
+      expect(footer.indexOf('</h3>')).toBeLessThan(footer.indexOf(output));
       const controlledId = footer.match(/aria-expanded="true" aria-controls="([^"]+)"/)?.[1];
       expect(controlledId).toBeTruthy();
       expect(footer).toContain(`id="${controlledId}"`);

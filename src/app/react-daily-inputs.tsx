@@ -1,5 +1,5 @@
 import { HStack } from '@astryxdesign/core/HStack';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { mountContent, unmountContent } from './react-content';
 import { createReorderable } from '@astryxdesign/core';
 import { createSwipe } from '@astryxdesign/core/Swipe';
@@ -7,7 +7,7 @@ import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Button } from '@astryxdesign/core/Button';
-import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { Icon } from '@astryxdesign/core/Icon';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -354,27 +354,25 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
 
 function EntryPreview({ text, emptyMessage = '填寫必要欄位後，這裡會顯示這筆的輸出文字。' }: { text: string; emptyMessage?: string }) {
   const [isOpen, setIsOpen] = useState(true);
+  const contentId = useId();
   const firstLine = (text || emptyMessage).split(/\r?\n/)[0];
   return (
     <VStack gap={2} as="section" aria-label="輸出預覽" data-entry-preview="" style={{ maxHeight: '30dvh', overflowY: 'auto', minHeight: 0 }}>
-      <Collapsible
-        role="heading"
-        aria-level={3}
-        aria-label="輸出預覽"
-        // The rotating chevron's visual bounds exceed its layout box. Reserve
-        // end space so overflow-y:auto cannot briefly create an x scrollbar.
-        style={{ boxSizing: 'border-box', paddingInlineEnd: 'var(--spacing-1)' }}
-        isOpen={isOpen}
-        onOpenChange={setIsOpen}
-        trigger={
-          <HStack as="span" gap={2} vAlign="center" style={{ minHeight: 'var(--spacing-12)', minWidth: 0 }}>
-            <Text weight="semibold" style={{ flexShrink: 0 }}>輸出預覽</Text>
-            {!isOpen && <Text style={{ width: 0, flexGrow: 1, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{firstLine}</Text>}
-          </HStack>
-        }
-      >
+      <Heading level={3} aria-label="輸出預覽" style={{ minWidth: 0 }}>
+        <Button label="輸出預覽" variant="ghost" size="lg" width="100%"
+          aria-expanded={isOpen} aria-controls={contentId}
+          onClick={() => setIsOpen((open) => !open)}
+          style={{ minHeight: 'var(--spacing-12)', justifyContent: 'space-between', textAlign: 'start' }}
+          // Switch direction without a rotation transition: intermediate rotated
+          // bounds must not overflow the preview's vertical scroll container.
+          endContent={<Icon icon="chevronDown" style={{ transform: isOpen ? 'rotate(180deg)' : undefined }} />}
+        >
+          {isOpen ? '輸出預覽' : `輸出預覽 ${firstLine}`}
+        </Button>
+      </Heading>
+      <VStack id={contentId} hidden={!isOpen} gap={0} style={{ minWidth: 0, display: isOpen ? undefined : 'none' }}>
         {text ? <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{text}</pre> : <Text>{emptyMessage}</Text>}
-      </Collapsible>
+      </VStack>
     </VStack>
   );
 }

@@ -1,11 +1,2 @@
 /* Global document behavior; component layout and colors belong to Astryx. */
 html { scrollbar-gutter: stable; }
-
-/* Collapsible's chevron still rotates with reduced motion in Astryx 0.7.17.
-   Keep the preview override once here, including portaled editor panels. */
-@media (prefers-reduced-motion: reduce) {
-  [data-entry-preview] *, [data-entry-preview] *::before, [data-entry-preview] *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-}
