@@ -561,6 +561,9 @@ export const sitePaperTheme = {
         "position": "sticky",
         "bottom": "0px",
         "backgroundColor": "var(--color-background-surface)"
+      },
+      "container:dialog": {
+        "position": "static"
       }
     },
     "list-item": {

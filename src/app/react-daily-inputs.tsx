@@ -44,7 +44,7 @@ import {
 import { splitWorkInput } from '../daily/input-workflow';
 import { canRestoreDetails, snapshotDetails, workUndoScope } from '../daily/work-detail-undo';
 import { applyLocationMemory, normalizeFloor } from '../daily/floor';
-import { discardMaterialEditor, startMaterialEditor } from '../daily/views/material-view';
+import { discardMaterialEditor, duplicateMaterialEditor, materialDirty, startMaterialEditor } from '../daily/views/material-view';
 import { discardContactEditor, startContactEntry } from '../daily/views/contact-view';
 import {
   appendContactTask,
@@ -569,6 +569,7 @@ function MaterialEditor({ connection }: { connection: ReactNode }) {
   const value = editor.value;
   // The note stays folded until asked for, unless the entry already has one.
   const [noteOpen, setNoteOpen] = useState(Boolean(value.note));
+  const [autoFocusField] = useState(value.materialTypeSnapshot ? 'itemName' : 'materialTypeSnapshot');
   const fields = [
     ['materialTypeSnapshot', '材料類型'],
     ['itemName', '品名'],
@@ -614,7 +615,7 @@ function MaterialEditor({ connection }: { connection: ReactNode }) {
                     .map((row) => ({ id: row.id, name: row.value })),
             )}
             value={value[field]}
-            hasAutoFocus={field === 'materialTypeSnapshot' && !editor.originalId}
+            hasAutoFocus={field === autoFocusField && !editor.originalId}
             isDisabled={locked()}
             onChange={(text) => {
               value[field] = text;
@@ -829,6 +830,8 @@ export function DailyInputs() {
   useAppVersion();
   const [specialId, setSpecialId] = useState<string | null>(null);
   const [picker, setPicker] = useState<'trade' | 'contact' | null>(null);
+  const [materialMenuId, setMaterialMenuId] = useState<string | null>(null);
+  const materialMenuAnchorRef = useRef<((el: HTMLElement | null) => void) | null>(null);
   const [confirmation, setConfirmation] = useState<{
     text: string;
     run: () => void;
@@ -851,11 +854,30 @@ export function DailyInputs() {
     notifyReact();
   };
   const rootRef = useRef<HTMLElement | null>(null);
-  // Outer lists: a pointer tap on the handle does nothing (no reorder menu, no row editor).
+  // Only material handle taps open actions; drags, long holds and keyboard stay with Astryx.
   useEffect(() => {
-    const cleanups = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-daily-section]') ?? [])].map((el) => interceptHandleTap(el));
+    const cleanups = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-daily-section]') ?? [])].map((el) => interceptHandleTap(el,
+      el.dataset.dailySection === 'material' ? (handle) => {
+        if (locked()) return;
+        const id = handle.closest<HTMLElement>('[data-material]')?.dataset.material;
+        if (!id) return;
+        materialMenuAnchorRef.current?.(handle);
+        setMaterialMenuId(id);
+      } : undefined));
     return () => cleanups.forEach((fn) => fn());
   }, []);
+  const duplicateMaterialFromMenu = async () => {
+    const id = materialMenuId;
+    setMaterialMenuId(null);
+    if (locked() || !id) return;
+    // Let the menu release focus before the editor focuses its item-name field.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    if (materialDirty() && !(await discardMaterialEditor())) return;
+    if (locked()) return;
+    const source = appState.daily.materialEntry(id);
+    if (source) duplicateMaterialEditor(source);
+    notifyReact();
+  };
   useEffect(() => onDailyAddRequest((section) => {
     if (locked()) return;
     scrollToDailySection(section);
@@ -968,6 +990,13 @@ export function DailyInputs() {
                     ]}
                     isDisabled={locked()}
                     onChange={(value) => {
+                      if (!appState.materialEditor?.originalId) {
+                        if (locked()) return;
+                        entry.entryType = value ? 'independent' : 'normal';
+                        entry.connectedTradeSectionId = value || null;
+                        notifyReact();
+                        return;
+                      }
                       const run = () => {
                         if (locked()) return;
                         if (value)
@@ -1030,6 +1059,19 @@ export function DailyInputs() {
               isDisabled={locked()} onClick={() => { startMaterialEditor(entry.entryType ?? 'normal', entry); notifyReact(); }} />;
           })}
         </List>
+        <DropdownMenu
+          isMenuOpen={Boolean(materialMenuId && !locked() && appState.daily.materialEntry(materialMenuId))}
+          onOpenChange={(open) => { if (!open) setMaterialMenuId(null); }}
+          placement="start"
+          renderTrigger={({ ref }) => {
+            materialMenuAnchorRef.current = ref;
+            return null;
+          }}
+          items={[{
+            label: <Text style={{ minHeight: 'var(--spacing-11)', display: 'flex', alignItems: 'center' }}>複製此進料</Text>,
+            isDisabled: locked(), onClick: () => { void duplicateMaterialFromMenu(); },
+          }]}
+        />
       </VStack>
       <VStack gap={3} as="section" className="daily-section" aria-label="聯絡事項" data-daily-section="contact">
         <Heading level={2}>聯絡事項</Heading>
@@ -1070,7 +1112,7 @@ export function DailyInputs() {
           <Button label="取消進料輸入" size="lg" clickAction={cancelMaterial} />
         </Grid>}>
         {appState.materialEditor && <VStack gap={4}>
-          <MaterialEditor key={appState.materialEditor.id} connection={appState.materialEditor.originalId ? materialConnection(appState.materialEditor.value) : null} />
+          <MaterialEditor key={appState.materialEditor.id} connection={materialConnection(appState.materialEditor.value)} />
           {appState.materialEditor.originalId && <Button label="刪除進料" size="lg" variant="destructive" isDisabled={locked()} onClick={() => {
             const id = appState.materialEditor?.originalId;
             if (id) { appState.materialEditor = null; void remove('material', id); }

@@ -659,6 +659,10 @@
     background-color: var(--color-background-surface);
   }
 
+  .astryx-layout-footer[data-container="dialog"] {
+    position: static;
+  }
+
   .astryx-list-item {
     min-height: 44px;
   }

@@ -124,6 +124,13 @@
       "source": "property",
       "on": "button",
       "when": "variant:destructive"
+    },
+    {
+      "thing": "position",
+      "value": "static",
+      "source": "property",
+      "on": "layout-footer",
+      "when": "container:dialog"
     }
   ],
   "palette": "77c71ebf067d860a18982a5493924b7fc9d27f7b2a1bc5902807c6e3fe7cfa7a",
