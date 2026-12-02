@@ -3,7 +3,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { appState } from './state';
 import { isReadOnlySite } from './sync-runtime';
-import { AddNameSheet, MasterDetailSheet } from './react-master-detail-sheet';
+import { MasterDetailSheet } from './react-master-detail-sheet';
 import { searchMasterItems } from '../settings/master-search';
 import { deleteTradeChildWithConfirm, deleteTradeWithConfirm, saveTradeSettings } from '../settings/settings-actions';
 
@@ -15,7 +15,6 @@ export function TradeSettings({ query }: { query: string }) {
   }));
   const results = searchMasterItems(appState.settingsTrades, groups, query);
   return <VStack gap={4}>
-    {!isReadOnly && <AddNameSheet label="新增工種" fieldLabel="工種名稱" onSave={(name) => saveTradeSettings(name, 'trade')} />}
     <List hasDividers density="spacious">{results.map((result) => {
       const trade = result.parent;
       const detailGroups = groups.map((group) => ({
@@ -26,7 +25,7 @@ export function TradeSettings({ query }: { query: string }) {
       }));
       return <MasterDetailSheet key={`${trade.id}:${result.groupKey ?? 'trade'}:${result.childId ?? ''}`} parent={trade} groups={detailGroups} isReadOnly={isReadOnly} nameLabel="工種名稱" deleteLabel="刪除工種"
         onRename={(name) => saveTradeSettings(name, 'trade', trade.id)} onDelete={() => deleteTradeWithConfirm(trade.id)}
-        trigger={(open) => <ListItem label={result.kind === 'child' ? `${result.value} · ${result.parentName} · ${result.field}` : trade.name}
+        trigger={(open) => <ListItem data-master-parent-id={result.kind === 'parent' ? trade.id : undefined} label={result.kind === 'child' ? `${result.value} · ${result.parentName} · ${result.field}` : trade.name}
           description={result.kind === 'parent' ? `${detailGroups[0].items.length} 工項 · ${detailGroups[1].items.length} 廠商` : undefined}
           onClick={() => open(result.kind === 'child' ? { kind: 'child', groupKey: result.groupKey, childId: result.childId } : undefined)} />} />;
     })}</List>

@@ -7,11 +7,19 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '@astryxdesign/core/Divider';
 import { List, ListItem } from '@astryxdesign/core/List';
-import { isReadOnlySite } from './sync-runtime';
 import { confirmAction } from './react-confirm';
 import { normalizeSearch } from './shell';
 
 type ActionResult = Promise<void | boolean>;
+/** 主頁與詳細頁共用的新增浮層，不占用下方清單空間。 */
+export function MasterAddPopup({ label, isBusy, onAdd }: { label: string; isBusy: boolean; onAdd: () => void }) {
+  return <VStack gap={0} data-master-add-popup style={{ position: 'absolute', insetBlockStart: '100%', insetInline: 0, zIndex: 2, background: 'var(--color-background-popover)', borderRadius: 'var(--radius-element)', overflow: 'hidden' }}>
+    <Divider />
+    <Button label={label} size="lg" variant="secondary" width="100%"
+      style={{ minHeight: 'var(--spacing-12)', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+      isDisabled={isBusy} onPointerDown={(event) => event.preventDefault()} onClick={onAdd} />
+  </VStack>;
+}
 export type MasterEditTarget = { kind: 'rename' } | { kind: 'child'; groupKey: string; childId?: string };
 export interface MasterDetailGroup {
   key: string;
@@ -75,12 +83,7 @@ function MasterGroup({ group, query, onQuery, isActive, onActivate, onDeactivate
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           void submit();
         }} />
-      {canAdd && <VStack gap={0} data-master-add-popup style={{ position: 'absolute', insetBlockStart: '100%', insetInline: 0, zIndex: 2, background: 'var(--color-background-popover)', borderRadius: 'var(--radius-element)', overflow: 'hidden' }}>
-        <Divider />
-        <Button label={`新增「${query}」到${group.label}`} size="lg" variant="secondary" width="100%"
-          style={{ minHeight: 'var(--spacing-12)', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
-          isDisabled={isBusy} onPointerDown={(event) => event.preventDefault()} onClick={() => { void submit(); }} />
-      </VStack>}
+      {canAdd && <MasterAddPopup label={`新增「${query}」到${group.label}`} isBusy={isBusy} onAdd={() => { void submit(); }} />}
       </VStack>
     </form>}
     {existingId && <Text role="status">已存在：{group.items.find((child) => child.id === existingId)?.value}</Text>}
@@ -217,51 +220,6 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
         <Button label="關閉" size="lg" style={{ minHeight: 'var(--spacing-12)' }} isDisabled={isBusy} onClick={() => { void leave(true); }} />
       </VStack>}
       </VStack>
-    </BottomSheet>
-  </>;
-}
-
-export function AddNameSheet({ label, fieldLabel, onSave }: { label: string; fieldLabel: string; onSave: (name: string) => Promise<boolean> }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [isBusy, setIsBusy] = useState(false);
-  const [error, setError] = useState('');
-  const acting = useRef(false);
-  const composing = useRef(false);
-  const close = async () => {
-    if (acting.current) return;
-    acting.current = true;
-    try { if (!name || await confirmAction('要捨棄修改嗎？')) setIsOpen(false); }
-    finally { acting.current = false; }
-  };
-  const save = async () => {
-    if (acting.current || composing.current || !name.trim() || isReadOnlySite()) return;
-    acting.current = true;
-    setIsBusy(true);
-    setError('');
-    try { if (await onSave(name)) setIsOpen(false); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '儲存失敗，請重試。'); }
-    finally { acting.current = false; setIsBusy(false); }
-  };
-  // Preserve the existing trade/material heading, error placement and spacing.
-  const isTrade = fieldLabel === '工種名稱';
-  const form = <form onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onSubmit={(event) => { event.preventDefault(); void save(); }}>
-    <VStack gap={3}>
-      {!isTrade && <Heading level={2}>{label}</Heading>}
-      <TextInput label={fieldLabel} size="lg" value={name} onChange={setName} isRequired isDisabled={isBusy} onKeyDown={(event) => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }} />
-      <Button label="儲存" size="lg" type="submit" variant="primary" isDisabled={!name.trim()} isLoading={isBusy} />
-      <Button label="取消" size="lg" isDisabled={isBusy} onClick={() => { void close(); }} />
-      {!isTrade && error && <Text role="alert">{error}</Text>}
-    </VStack>
-  </form>;
-  return <>
-    <Button label={label} size="lg" onClick={() => { setName(''); setError(''); setIsOpen(true); }} />
-    <BottomSheet label={label} isOpen={isOpen} height="tall" purpose="form" padding={4} onOpenChange={(next) => { if (!next) void close(); }}>
-      {isTrade ? <VStack gap={4}>
-        <Heading level={2}>{label}</Heading>
-        {form}
-        {error && <Text role="alert">{error}</Text>}
-      </VStack> : form}
     </BottomSheet>
   </>;
 }

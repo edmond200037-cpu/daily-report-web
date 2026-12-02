@@ -26,8 +26,8 @@ describe('材料設定主檔詳細 Sheet 版面契約', () => {
     expect(html).not.toContain('品名 0');
     expect(html).not.toContain('預拌料');
     expect(html).not.toContain('data-material-action');
-    expect(html).toContain('新增材料類型');
-    expect(html).toContain('data-size="lg"');
+    expect(html).not.toContain('新增材料類型');
+    expect(html).toContain('data-density="spacious"');
   });
   it.each([['預拌料', '品名'], ['280kg', '規格'], ['甲公司', '供應商'], ['立方米', '單位']])('搜尋 %s 平鋪顯示值、所屬類型與欄位', (value, label) => {
     const html = render(value);
@@ -62,14 +62,15 @@ describe('材料設定主檔詳細 Sheet 版面契約', () => {
     expect(source).not.toContain('settingsState');
     expect(source).not.toMatch(/<div|<span|#[\da-f]{6}|\d+px/);
   });
-  it('新增表單以單層 Sheet 儲存，取消詢問捨棄且防止 IME Enter 提交', () => {
+  it('主頁改由搜尋新增，移除額外 Sheet 並與詳細頁共用浮層', () => {
     const shared = readFileSync(new URL('../../src/app/react-master-detail-sheet.tsx', import.meta.url), 'utf8');
-    expect(source).toContain('<AddNameSheet label="新增材料類型" fieldLabel="材料類型名稱" onSave={saveMaterialTypeSettings}');
-    expect(shared).toContain('<BottomSheet label={label}');
-    expect(shared).toContain("confirmAction('要捨棄修改嗎？')");
-    expect(shared).toContain('await onSave(name)');
-    expect(shared).toContain('event.nativeEvent.isComposing || event.keyCode === 229');
-    expect(shared).toContain('acting.current || composing.current');
+    const main = readFileSync(new URL('../../src/app/react-settings.tsx', import.meta.url), 'utf8');
+    expect(source).not.toContain('AddNameSheet');
+    expect(shared).not.toContain('export function AddNameSheet');
+    expect(shared).toContain('<MasterAddPopup');
+    expect(main).toContain('<MasterAddPopup');
+    expect(main).toContain("saveTradeSettings(query, 'trade') : saveMaterialTypeSettings(query)");
+    expect(main).toContain('event.nativeEvent.isComposing || event.keyCode === 229');
   });
 });
 

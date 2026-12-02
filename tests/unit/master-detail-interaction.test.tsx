@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
-import { MasterDetailSheet, type MasterDetailSheetProps } from '../../src/app/react-master-detail-sheet';
+import { MasterAddPopup, MasterDetailSheet, type MasterDetailSheetProps } from '../../src/app/react-master-detail-sheet';
 
 // Shallow hook driver: tests transitions without mounting the application/runtime.
 const hooks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, confirm: vi.fn(async () => true) }));
@@ -28,6 +28,7 @@ function elements(node: ReactNode): Element[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!isValidElement(node)) return [];
   const element = node as Element;
+  if (element.type === MasterAddPopup) return elements(MasterAddPopup(element.props as Parameters<typeof MasterAddPopup>[0]));
   return [element, ...elements(element.props.children)];
 }
 function driver(render: () => ReactNode) {
@@ -148,9 +149,10 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     const container = tree.find((element) => element.props['data-master-input-container'] !== undefined)!;
     const children = container.props.children.filter(isValidElement) as Element[];
     expect(children[0].props.label).toBe('搜尋或新增工項');
-    expect(children[1].props['data-master-add-popup']).toBe(true);
+    const popup = elements(children[1]).find((element) => element.props['data-master-add-popup'] !== undefined)!;
+    expect(popup.props['data-master-add-popup']).toBe(true);
     expect(container.props.style.position).toBe('relative');
-    expect(children[1].props.style).toMatchObject({ position: 'absolute', insetBlockStart: '100%', insetInline: 0 });
+    expect(popup.props.style).toMatchObject({ position: 'absolute', insetBlockStart: '100%', insetInline: 0 });
     expect(elements(children[1]).some((element) => element.props.label === '新增「梁筋」到工項')).toBe(true);
     expect(byLabel(elements(children[1]), '新增「梁筋」到工項').props.variant).toBe('secondary');
     expect([...render(), ...tree].some((element) => element.props['data-master-add-bar'] !== undefined)).toBe(false);
