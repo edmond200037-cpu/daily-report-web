@@ -58,7 +58,10 @@ export async function renderApp(): Promise<void> {
   if (location.hash === '#water-level/settings') { history.replaceState(null, '', '#settings/water'); return renderApp(); }
   if (location.hash === '#settings/daily/vendors') { history.replaceState(null, '', '#settings/daily/trade-tasks'); return renderApp(); }
   if (location.hash === '#account') { history.replaceState(null, '', '#settings/account'); return renderApp(); }
-  const token = ++appState.renderToken; const route = parseRoute(location.hash); const previousRoute = appState.renderedRoute; if (!(route.module === 'daily' && route.page === 'main')) unmountDailyInputs(); appState.renderedRoute = route; appState.water = undefined;
+  const token = ++appState.renderToken; const route = parseRoute(location.hash); const previousRoute = appState.renderedRoute;
+  // 只在離開日報輸入器時拆除 root；同頁重繪須保留 Sheet 與搜尋狀態。
+  if (previousRoute?.module === 'daily' && previousRoute.page === 'main' && !(route.module === 'daily' && route.page === 'main')) unmountDailyInputs();
+  appState.renderedRoute = route; appState.water = undefined;
   if (route.module !== 'daily' || route.page !== 'main') appState.justAddedEntry = null;
   if (route.module === 'account') { if (route.page === 'debug') appState.settingsDebug = await databaseSummary(); if (token !== appState.renderToken) return; renderAccountLoading(); void refreshAccount(() => { if (token !== appState.renderToken || parseRoute(location.hash).module !== 'account') return; if (appState.accountLoadCoreReady) renderAccountLoaded(); else renderAccountLoading(); }); return; }
   // 帳號載入不阻塞首屏；載入後重繪一次以套用共用工地對齊。失敗（逾時或錯誤，coreReady 為 false）不重繪以免迴圈，下次導覽再試
@@ -82,7 +85,6 @@ export async function renderApp(): Promise<void> {
     if (token !== appState.renderToken) return;
     restoreEntryScope(); persistEntryDraft();
     if (route.page === 'main') { mountDailyInputs(); return; }
-    unmountDailyInputs();
     if (route.page === 'settings') { mountSettingsPage(); return; }
     app.replaceChildren();
     return;

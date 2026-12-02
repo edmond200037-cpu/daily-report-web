@@ -74,5 +74,5 @@ export function WaterContent({ controller }: { controller: WaterViewController }
 }
 export function WaterPage() {
   useAppVersion();
-  return appState.water ? <Theme theme={waterTheme}><WaterContent controller={appState.water as unknown as WaterViewController} /></Theme> : <Text role="status">正在載入水位資料…</Text>;
+  return appState.water ? <Theme theme={waterTheme}><WaterContent key={appState.accountActiveSiteId ?? 'local'} controller={appState.water as unknown as WaterViewController} /></Theme> : <Text role="status">正在載入水位資料…</Text>;
 }

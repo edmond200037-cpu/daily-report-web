@@ -283,6 +283,7 @@ export function bindAccountEvents(): void {
         await requestSiteAccess(String(values.get('joinCode') ?? ''));
         appState.accountFeedback = '加入申請已送出，請由工地管理員核准。';
       }
+      form.reset();
       appState.accountError = '';
     } catch (error) { appState.accountError = error instanceof Error ? error.message : '工地操作失敗。'; }
     finally { appState.accountActionBusy = false; notifyReact(); }
