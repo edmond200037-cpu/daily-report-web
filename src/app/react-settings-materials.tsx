@@ -1,4 +1,4 @@
-﻿import { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { createReorderable } from '@astryxdesign/core';
