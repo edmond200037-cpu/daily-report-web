@@ -5,7 +5,7 @@ import { TradeSettings } from '../../src/app/react-settings-trades';
 
 const calls = vi.hoisted(() => ({ sheets: [] as MasterDetailSheetProps[], open: vi.fn(), save: vi.fn(async () => true), deleteChild: vi.fn(async () => true), deleteTrade: vi.fn(async () => true) }));
 vi.mock('../../src/settings/settings-actions', () => ({ saveTradeSettings: calls.save, deleteTradeWithConfirm: calls.deleteTrade, deleteTradeChildWithConfirm: calls.deleteChild }));
-vi.mock('../../src/app/react-master-detail-sheet', () => ({ MasterDetailSheet: (props: MasterDetailSheetProps) => { calls.sheets.push(props); return props.trigger(calls.open); } }));
+vi.mock('../../src/app/react-master-detail-sheet', async (importOriginal) => ({ ...await importOriginal<typeof import('../../src/app/react-master-detail-sheet')>(), MasterDetailSheet: (props: MasterDetailSheetProps) => { calls.sheets.push(props); return props.trigger(calls.open); } }));
 
 const render = (query = '') => {
   calls.sheets.length = 0;

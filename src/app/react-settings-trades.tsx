@@ -1,57 +1,11 @@
-import { useRef, useState } from 'react';
 import { VStack } from '@astryxdesign/core/VStack';
-import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
-import { Button } from '@astryxdesign/core/Button';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { appState } from './state';
 import { isReadOnlySite } from './sync-runtime';
-import { confirmAction } from './react-confirm';
-import { MasterDetailSheet } from './react-master-detail-sheet';
+import { AddNameSheet, MasterDetailSheet } from './react-master-detail-sheet';
 import { searchMasterItems } from '../settings/master-search';
 import { deleteTradeChildWithConfirm, deleteTradeWithConfirm, saveTradeSettings } from '../settings/settings-actions';
-
-function AddTradeSheet() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [isBusy, setIsBusy] = useState(false);
-  const [error, setError] = useState('');
-  const acting = useRef(false);
-  const composing = useRef(false);
-  const close = async () => {
-    if (acting.current) return;
-    acting.current = true;
-    try { if (!name || await confirmAction('要捨棄修改嗎？')) setIsOpen(false); }
-    finally { acting.current = false; }
-  };
-  const save = async () => {
-    if (acting.current || composing.current || !name.trim() || isReadOnlySite()) return;
-    acting.current = true;
-    setIsBusy(true);
-    setError('');
-    try { if (await saveTradeSettings(name, 'trade')) setIsOpen(false); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '儲存失敗，請重試。'); }
-    finally { acting.current = false; setIsBusy(false); }
-  };
-  return <>
-    <Button label="新增工種" size="lg" onClick={() => { setName(''); setError(''); setIsOpen(true); }} />
-    <BottomSheet label="新增工種" isOpen={isOpen} height="tall" purpose="form" padding={4} onOpenChange={(next) => { if (!next) void close(); }}>
-      <VStack gap={4}>
-        <Heading level={2}>新增工種</Heading>
-        <form onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onSubmit={(event) => { event.preventDefault(); void save(); }}>
-          <VStack gap={3}>
-            <TextInput label="工種名稱" size="lg" value={name} onChange={setName} isRequired isDisabled={isBusy} onKeyDown={(event) => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }} />
-            <Button label="儲存" size="lg" type="submit" variant="primary" isDisabled={!name.trim()} isLoading={isBusy} />
-            <Button label="取消" size="lg" isDisabled={isBusy} onClick={() => { void close(); }} />
-          </VStack>
-        </form>
-        {error && <Text role="alert">{error}</Text>}
-      </VStack>
-    </BottomSheet>
-  </>;
-}
 
 export function TradeSettings({ query }: { query: string }) {
   const isReadOnly = isReadOnlySite();
@@ -61,7 +15,7 @@ export function TradeSettings({ query }: { query: string }) {
   }));
   const results = searchMasterItems(appState.settingsTrades, groups, query);
   return <VStack gap={4}>
-    {!isReadOnly && <AddTradeSheet />}
+    {!isReadOnly && <AddNameSheet label="新增工種" fieldLabel="工種名稱" onSave={(name) => saveTradeSettings(name, 'trade')} />}
     <List hasDividers density="spacious">{results.map((result) => {
       const trade = result.parent;
       const detailGroups = groups.map((group) => ({

@@ -1,4 +1,4 @@
-/** Keep normalization identical to trade-management.ts. */
+/** Normalize parent and child names with the same whitespace and case rules. */
 const normalize = (value: string) => value.trim().replace(/　/g, ' ').replace(/\s+/g, ' ').toLocaleLowerCase('en-US');
 
 export interface MasterSearchGroup<Parent, Key extends string = string> {

@@ -11,6 +11,9 @@ const groups: MasterSearchGroup<typeof parents[number], 'tasks' | 'vendors'>[] =
 ];
 
 describe('主檔搜尋', () => {
+  it('父項名稱也正規化重複空白與英文大小寫', () => {
+    expect(searchMasterItems([{ id: 'main', name: 'Main   Site' }], [], ' main　site ').map((row) => row.parentId)).toEqual(['main']);
+  });
   it('空字串只回父項列及子項總數', () => {
     expect(searchMasterItems(parents, groups, '').map((row) => row.kind === 'parent' ? { kind: row.kind, parentId: row.parentId, count: row.count, groupKey: row.groupKey, childId: row.childId } : row)).toEqual([
       { kind: 'parent', parentId: 'steel', count: 2, groupKey: null, childId: null },

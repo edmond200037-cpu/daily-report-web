@@ -6,6 +6,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Button } from '@astryxdesign/core/Button';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { isReadOnlySite } from './sync-runtime';
 import { confirmAction } from './react-confirm';
 import { searchMasterItems } from '../settings/master-search';
 
@@ -135,6 +136,51 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
         {error && <Text role="alert">{error}</Text>}
         <Button label="關閉" size="lg" isDisabled={isBusy} onClick={() => { void leave(true); }} />
       </VStack>
+    </BottomSheet>
+  </>;
+}
+
+export function AddNameSheet({ label, fieldLabel, onSave }: { label: string; fieldLabel: string; onSave: (name: string) => Promise<boolean> }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
+  const [error, setError] = useState('');
+  const acting = useRef(false);
+  const composing = useRef(false);
+  const close = async () => {
+    if (acting.current) return;
+    acting.current = true;
+    try { if (!name || await confirmAction('要捨棄修改嗎？')) setIsOpen(false); }
+    finally { acting.current = false; }
+  };
+  const save = async () => {
+    if (acting.current || composing.current || !name.trim() || isReadOnlySite()) return;
+    acting.current = true;
+    setIsBusy(true);
+    setError('');
+    try { if (await onSave(name)) setIsOpen(false); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '儲存失敗，請重試。'); }
+    finally { acting.current = false; setIsBusy(false); }
+  };
+  // Preserve the existing trade/material heading, error placement and spacing.
+  const isTrade = fieldLabel === '工種名稱';
+  const form = <form onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <VStack gap={3}>
+      {!isTrade && <Heading level={2}>{label}</Heading>}
+      <TextInput label={fieldLabel} size="lg" value={name} onChange={setName} isRequired isDisabled={isBusy} onKeyDown={(event) => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }} />
+      <Button label="儲存" size="lg" type="submit" variant="primary" isDisabled={!name.trim()} isLoading={isBusy} />
+      <Button label="取消" size="lg" isDisabled={isBusy} onClick={() => { void close(); }} />
+      {!isTrade && error && <Text role="alert">{error}</Text>}
+    </VStack>
+  </form>;
+  return <>
+    <Button label={label} size="lg" onClick={() => { setName(''); setError(''); setIsOpen(true); }} />
+    <BottomSheet label={label} isOpen={isOpen} height="tall" purpose="form" padding={4} onOpenChange={(next) => { if (!next) void close(); }}>
+      {isTrade ? <VStack gap={4}>
+        <Heading level={2}>{label}</Heading>
+        {form}
+        {error && <Text role="alert">{error}</Text>}
+      </VStack> : form}
     </BottomSheet>
   </>;
 }

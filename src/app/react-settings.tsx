@@ -35,7 +35,7 @@ export function SettingsHome() {
   </SettingsFrame>;
 }
 type NameRow = { id: string; name: string; startFloorRaw?: string; endFloorRaw?: string };
-export function NameForm({ label, row, children }: { label: string; row?: NameRow; children?: ReactNode }) {
+function NameForm({ label, row, children }: { label: string; row?: NameRow; children?: ReactNode }) {
   const [name, setName] = useState(row?.name ?? '');
   const [start, setStart] = useState(row?.startFloorRaw ?? '');
   const [end, setEnd] = useState(row?.endFloorRaw ?? '');
@@ -51,7 +51,7 @@ export function NameForm({ label, row, children }: { label: string; row?: NameRo
 function DeleteMemory({ row, kind }: { row: NameRow; kind: string }) {
   return <Button size="lg" label="刪除" variant="destructive" data-settings-action="delete" data-settings-kind={kind} data-id={row.id} data-name={row.name} />;
 }
-export function ManagedRows({ rows, kind, label }: { rows: NameRow[]; kind: string; label: string }) {
+function ManagedRows({ rows, kind, label }: { rows: NameRow[]; kind: string; label: string }) {
   return <List hasDividers>{rows.map((row) => <ListItem key={row.id} label={settingsState.editingId === row.id ? <NameForm label={label} row={row}>
     {kind === 'templates' ? <Button label="刪除" size="lg" variant="destructive" data-settings-action="delete-template" data-id={row.id} data-name={row.name} /> : <DeleteMemory row={row} kind={kind} />}
   </NameForm> : <Button label={row.name} size="lg" variant="ghost" data-settings-action={kind === 'tasks' ? 'edit-task' : kind === 'vendors' ? 'edit-vendor' : 'edit'} data-id={row.id} />}

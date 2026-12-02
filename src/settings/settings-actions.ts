@@ -13,9 +13,9 @@ export async function deleteTradeWithConfirm(id: string): Promise<boolean> { con
 
 export async function rejectMaterialItemWithConfirm(id: string): Promise<boolean> { let succeeded = true; const row = appState.settingsMaterialMemory.find((item) => item.id === id); if (!row || !await confirmAction(`刪除「${row.value}」？
 
-目前草稿中使用此值的進料欄位會被清空；既有定稿不受影響。`)) return false; try { appState.daily.report = await rejectMaterialMemoryItem(appState.daily.report, id); await persistActiveMemoryPartition(); settingsState.editingMaterialItemId = null; } catch (error) { alert(error instanceof Error ? error.message : '刪除失敗。'); succeeded = false; } await refreshSettings(); await renderApp(); return succeeded; }
+目前草稿中使用此值的進料欄位會被清空；既有定稿不受影響。`)) return false; try { appState.daily.report = await rejectMaterialMemoryItem(appState.daily.report, id); await persistActiveMemoryPartition(); } catch (error) { alert(error instanceof Error ? error.message : '刪除失敗。'); succeeded = false; } await refreshSettings(); await renderApp(); return succeeded; }
 
-export async function saveMaterialMemoryItem(id: string, value: string): Promise<boolean> { try { appState.daily.report = await updateMaterialMemoryItem(appState.daily.report, id, value); await persistActiveMemoryPartition(); settingsState.editingMaterialItemId = null; await refreshSettings(); await renderApp(); return true; } catch (error) { alert(error instanceof Error ? error.message : '儲存失敗。'); return false; } }
+export async function saveMaterialMemoryItem(id: string, value: string): Promise<boolean> { try { appState.daily.report = await updateMaterialMemoryItem(appState.daily.report, id, value); await persistActiveMemoryPartition(); await refreshSettings(); await renderApp(); return true; } catch (error) { alert(error instanceof Error ? error.message : '儲存失敗。'); return false; } }
 
 export type SettingsSaveContext = Pick<typeof settingsState, 'activeSection' | 'editingKind' | 'editingId' | 'selectedTradeTypeId'>;
 

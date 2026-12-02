@@ -62,11 +62,13 @@ describe('材料設定主檔詳細 Sheet 版面契約', () => {
     expect(source).not.toMatch(/<div|<span|#[\da-f]{6}|\d+px/);
   });
   it('新增表單以單層 Sheet 儲存，取消詢問捨棄且防止 IME Enter 提交', () => {
-    expect(source).toContain('<BottomSheet label="新增材料類型"');
-    expect(source).toContain("confirmAction('要捨棄修改嗎？')");
-    expect(source).toContain('saveMaterialTypeSettings(value)');
-    expect(source).toContain('event.nativeEvent.isComposing || event.keyCode === 229');
-    expect(source).toContain('acting.current || composing.current');
+    const shared = readFileSync(new URL('../../src/app/react-master-detail-sheet.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('<AddNameSheet label="新增材料類型" fieldLabel="材料類型名稱" onSave={saveMaterialTypeSettings}');
+    expect(shared).toContain('<BottomSheet label={label}');
+    expect(shared).toContain("confirmAction('要捨棄修改嗎？')");
+    expect(shared).toContain('await onSave(name)');
+    expect(shared).toContain('event.nativeEvent.isComposing || event.keyCode === 229');
+    expect(shared).toContain('acting.current || composing.current');
   });
 });
 
