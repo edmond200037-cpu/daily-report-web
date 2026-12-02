@@ -18,7 +18,6 @@ vi.mock('react', async (original) => ({
     return hooks.slots[index];
   },
   useId: () => 'group',
-  useEffect: () => undefined,
 }));
 vi.mock('../../src/app/react-confirm', () => ({ confirmAction: hooks.confirm }));
 vi.mock('../../src/app/sync-runtime', () => ({ isReadOnlySite: () => false }));
@@ -52,9 +51,9 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     };
     const render = driver(() => MasterDetailSheet(props));
     render(); open();
-    let current = groupElement(render());
-    const drawGroup = driver(() => (current.type as (props: any) => ReactNode)(current.props));
-    const renderGroup = () => { current = groupElement(render()); return drawGroup(); };
+    let current: Element[] = [];
+    const draws = props.groups.map((_, index) => driver(() => (current[index].type as (props: any) => ReactNode)(current[index].props)));
+    const renderGroup = (index = 0) => { current = render().filter((element) => typeof element.type === 'function' && element.type.name === 'MasterGroup'); return draws[index](); };
     return { render, renderGroup, props, add };
   }
   it('連續新增只清空輸入框，Sheet 與詳細頁不變，焦點留在輸入框', async () => {
@@ -62,7 +61,7 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     const focus = vi.fn();
     for (const value of ['開挖', '模板', '綁紮']) {
       let tree = renderGroup();
-      tree.find((element) => element.type === 'form')!.props.ref({ querySelector: () => ({ focus }) });
+      tree.find((element) => element.type === 'form')!.props.ref.current = { querySelector: () => ({ focus }) };
       byLabel(tree, '搜尋或新增工項').props.onChange(value);
       tree = renderGroup();
       enter(byLabel(tree, '搜尋或新增工項'));
@@ -130,17 +129,51 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     const focus = vi.fn();
     byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
     const form = renderGroup().find((element) => element.type === 'form')!;
-    form.props.ref({ querySelector: () => ({ focus }), requestSubmit: () => form.props.onSubmit({ preventDefault: vi.fn() }) });
-    const button = byLabel(render(), '新增「梁筋」到工項');
+    form.props.ref.current = { querySelector: () => ({ focus }) };
+    const button = byLabel(renderGroup(), '新增「梁筋」到工項');
     const preventDefault = vi.fn(); button.props.onPointerDown({ preventDefault });
     button.props.onClick(); button.props.onClick();
     await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
     await Promise.resolve();
     expect(preventDefault).toHaveBeenCalledOnce(); expect(focus).toHaveBeenCalledOnce();
     expect(byLabel(renderGroup(), '搜尋或新增工項').props.value).toBe('');
-    expect(byLabel(render(), '新增「梁筋」到工項')).toBeUndefined();
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeUndefined();
     expect(byLabel(render(), '土木').props.isOpen).toBe(true);
     expect(byLabel(render(), '改名：土木')).toBeDefined();
+  });
+  it('新增浮層位於輸入框後方且共用定位容器，不建立底部新增列', () => {
+    const { render, renderGroup } = setup();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
+    const tree = renderGroup();
+    const container = tree.find((element) => element.props['data-master-input-container'] !== undefined)!;
+    const children = container.props.children.filter(isValidElement) as Element[];
+    expect(children[0].props.label).toBe('搜尋或新增工項');
+    expect(children[1].props['data-master-add-popup']).toBe(true);
+    expect(container.props.style.position).toBe('relative');
+    expect(children[1].props.style).toMatchObject({ position: 'absolute', insetBlockStart: '100%', insetInline: 0 });
+    expect(elements(children[1]).some((element) => element.props.label === '新增「梁筋」到工項')).toBe(true);
+    expect([...render(), ...tree].some((element) => element.props['data-master-add-bar'] !== undefined)).toBe(false);
+  });
+  it('Escape 收起但保留輸入，重新聚焦或輸入可展開，離開群組則收起', () => {
+    const { render, renderGroup } = setup();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
+    const event = { key: 'Escape', nativeEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    const form = () => renderGroup().find((element) => element.type === 'form')!;
+    form().props.onKeyDown({ ...event, nativeEvent: { isComposing: true } });
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeDefined();
+    form().props.onKeyDown(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce(); expect(event.stopPropagation).toHaveBeenCalledOnce();
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeUndefined();
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.value).toBe('梁筋');
+    expect(byLabel(render(), '土木').props.isOpen).toBe(true);
+    byLabel(renderGroup(), '搜尋或新增工項').props.onFocus();
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeDefined();
+    form().props.onBlur({ currentTarget: { contains: () => true }, relatedTarget: {} });
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeDefined();
+    form().props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null });
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeUndefined();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋二');
+    expect(byLabel(renderGroup(), '新增「梁筋二」到工項')).toBeDefined();
   });
   it('空白與正規化完全相同隱藏按鈕，切換群組改變新增目標', () => {
     const { render, renderGroup } = setup({ groups: [
@@ -150,14 +183,15 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     byLabel(renderGroup(), '搜尋或新增工項').props.onChange('  rc　基礎 ');
     expect(render().some((element) => element.props['data-master-add-bar'] !== undefined)).toBe(false);
     byLabel(renderGroup(), '搜尋或新增工項').props.onChange('   ');
-    expect(byLabel(render(), '新增「   」到工項')).toBeUndefined();
+    expect(byLabel(renderGroup(), '新增「   」到工項')).toBeUndefined();
     byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
-    expect(byLabel(render(), '新增「梁筋」到工項')).toBeDefined();
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeDefined();
     const vendor = render().filter((element) => typeof element.type === 'function' && element.type.name === 'MasterGroup')[1];
     vendor.props.onQuery('建材行');
-    expect(byLabel(render(), '新增「建材行」到廠商')).toBeDefined();
+    expect(byLabel(renderGroup(1), '新增「建材行」到廠商')).toBeDefined();
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeUndefined();
     groupElement(render()).props.onActivate();
-    expect(byLabel(render(), '新增「梁筋」到工項')).toBeDefined();
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeDefined();
     expect(byLabel(renderGroup(), '搜尋或新增工項').props.isLabelHidden).toBe(true);
     expect(byLabel(renderGroup(), '搜尋或新增工項').props.placeholder).toBe('搜尋或新增工項');
   });
@@ -188,9 +222,9 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     expect(byLabel(readOnly.render(), '改名：土木')).toBeUndefined();
     expect(byLabel(readOnly.renderGroup(), '搜尋或新增工項')).toBeUndefined();
     groupElement(readOnly.render()).props.onQuery('唯讀');
-    expect(byLabel(readOnly.render(), '新增「唯讀」到工項')).toBeUndefined();
+    expect(byLabel(readOnly.renderGroup(), '新增「唯讀」到工項')).toBeUndefined();
     const searchOnly = setup({ groups: [{ key: 'tasks', label: '工項', items: [] }] });
     groupElement(searchOnly.render()).props.onQuery('僅搜尋');
-    expect(byLabel(searchOnly.render(), '新增「僅搜尋」到工項')).toBeUndefined();
+    expect(byLabel(searchOnly.renderGroup(), '新增「僅搜尋」到工項')).toBeUndefined();
   });
 });

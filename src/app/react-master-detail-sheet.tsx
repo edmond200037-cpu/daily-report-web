@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Button } from '@astryxdesign/core/Button';
+import { Divider } from '@astryxdesign/core/Divider';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { isReadOnlySite } from './sync-runtime';
 import { confirmAction } from './react-confirm';
@@ -24,9 +25,9 @@ export interface MasterDetailGroup {
   onDelete?: (childId: string) => ActionResult;
 }
 
-function MasterGroup({ group, query, onQuery, onActivate, registerForm, isReadOnly, isBusy, onAdd, onEdit }: {
+function MasterGroup({ group, query, onQuery, isActive, onActivate, onDeactivate, isReadOnly, isBusy, onAdd, onEdit }: {
   group: MasterDetailGroup; query: string; onQuery: (value: string) => void;
-  onActivate: () => void; registerForm: (form: HTMLFormElement | null) => void;
+  isActive: boolean; onActivate: () => void; onDeactivate: () => void;
   isReadOnly: boolean; isBusy: boolean;
   onAdd: (value: string) => Promise<boolean>; onEdit: (childId: string) => void;
 }) {
@@ -36,6 +37,8 @@ function MasterGroup({ group, query, onQuery, onActivate, registerForm, isReadOn
   const [existingId, setExistingId] = useState('');
   const keyword = normalizeSearch(query);
   const items = group.items.filter((child) => normalizeSearch(child.value).includes(keyword));
+  const canAdd = isActive && !isReadOnly && !!group.onAdd && !!keyword
+    && !group.items.some((child) => normalizeSearch(child.value) === keyword);
   const submit = async () => {
     if (isReadOnly || isBusy || composing.current || !keyword) return;
     const existing = group.items.find((child) => normalizeSearch(child.value) === keyword);
@@ -54,7 +57,14 @@ function MasterGroup({ group, query, onQuery, onActivate, registerForm, isReadOn
   };
   return <VStack gap={3} as="section" aria-label={group.label} style={{ minWidth: 0 }}>
     <Heading level={3}>{group.label}</Heading>
-    {!isReadOnly && <form ref={(node) => { form.current = node; registerForm(node); }} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    {!isReadOnly && <form ref={form} onSubmit={(event) => { event.preventDefault(); void submit(); }}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onDeactivate(); }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && canAdd && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+          event.preventDefault(); event.stopPropagation(); onDeactivate();
+        }
+      }}>
+      <VStack data-master-input-container style={{ position: 'relative', minWidth: 0 }}>
       <TextInput label={`${group.onAdd ? '搜尋或新增' : '搜尋'}${group.label}`} size="lg" value={query}
         isLabelHidden placeholder={`${group.onAdd ? '搜尋或新增' : '搜尋'}${group.label}`} onFocus={onActivate}
         onChange={(text) => { onQuery(text); setExistingId(''); }} isReadOnly={isBusy} autoComplete="off"
@@ -65,6 +75,13 @@ function MasterGroup({ group, query, onQuery, onActivate, registerForm, isReadOn
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           void submit();
         }} />
+      {canAdd && <VStack gap={0} data-master-add-popup style={{ position: 'absolute', insetBlockStart: '100%', insetInline: 0, zIndex: 2, background: 'var(--color-background-popover)', borderRadius: 'var(--radius-element)', overflow: 'hidden' }}>
+        <Divider />
+        <Button label={`新增「${query}」到${group.label}`} size="lg" variant="primary" width="100%"
+          style={{ minHeight: 'var(--spacing-12)', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+          isDisabled={isBusy} onPointerDown={(event) => event.preventDefault()} onClick={() => { void submit(); }} />
+      </VStack>}
+      </VStack>
     </form>}
     {existingId && <Text role="status">已存在：{group.items.find((child) => child.id === existingId)?.value}</Text>}
     <List hasDividers density="spacious">{items.map((child) => <ListItem key={child.id} id={`${id}-${child.id}`} tabIndex={-1}
@@ -91,23 +108,6 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
   const [page, setPage] = useState<MasterEditTarget | null>(null);
   const [queries, setQueries] = useState<Record<string, string>>({});
   const [activeGroupKey, setActiveGroupKey] = useState('');
-  const [keyboardInset, setKeyboardInset] = useState(0);
-  const forms = useRef<Record<string, HTMLFormElement | null>>({});
-  // 部分行動鍵盤只縮小視覺視窗，Sheet 的版面高度仍維持不變。
-  useEffect(() => {
-    if (!isOpen || !window.visualViewport) return;
-    const viewport = window.visualViewport;
-    const update = () => setKeyboardInset(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
-    update();
-    viewport.addEventListener('resize', update);
-    viewport.addEventListener('scroll', update);
-    window.addEventListener('resize', update);
-    return () => {
-      viewport.removeEventListener('resize', update);
-      viewport.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
-    };
-  }, [isOpen]);
   const [value, setValue] = useState('');
   const [initialValue, setInitialValue] = useState('');
   const [isBusy, setIsBusy] = useState(false);
@@ -119,10 +119,6 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
   const canEdit = !!page && !isReadOnly && (page.kind === 'rename' ? !!onRename : !!group?.onSave);
   const isChanged = !!page && value !== initialValue;
   const hasPendingInput = Object.values(queries).some((text) => text.length > 0);
-  const activeGroup = groups.find((row) => row.key === activeGroupKey);
-  const activeQuery = queries[activeGroupKey] ?? '';
-  const canAdd = !page && !isReadOnly && activeGroup?.onAdd && normalizeSearch(activeQuery)
-    && !activeGroup.items.some((child) => normalizeSearch(child.value) === normalizeSearch(activeQuery));
 
   const edit = (target: MasterEditTarget) => {
     if (isReadOnly || acting.current) return;
@@ -139,6 +135,7 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
     if (isOpen || acting.current) return;
     setPage(null);
     setQueries({});
+    setActiveGroupKey('');
     setError('');
     setIsOpen(true);
     if (target) edit(target);
@@ -184,9 +181,7 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
   return <>
     {trigger(open)}
     <BottomSheet label={parent.name} isOpen={isOpen} height="tall" purpose="form" padding={4} onOpenChange={(next) => { if (!next) void leave(true); }}>
-      {/* 撐滿短清單；按鈕保留正常排版空間，讓最後一列仍可捲動到可見處。 */}
-      <VStack style={{ minHeight: '100%', minWidth: 0, paddingBottom: canAdd ? keyboardInset : 0 }}>
-      <VStack gap={4} style={{ minWidth: 0, flexShrink: 0, overflowWrap: 'anywhere' }}>
+      <VStack gap={4} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
         {page && !isReadOnly ? <>
           <Button label="返回" size="lg" width="fit-content" variant="ghost" isDisabled={isBusy} onClick={() => { void leave(false); }} />
           <Heading level={2}>{page.kind === 'rename' ? '改名' : `編輯${group?.label ?? ''}`}</Heading>
@@ -206,7 +201,8 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
               onClick={() => edit({ kind: 'rename' })}>{parent.name}</Button>
             : parent.name}</Heading>
           {groups.map((row) => <MasterGroup key={row.key} group={row} query={queries[row.key] ?? ''}
-            onActivate={() => setActiveGroupKey(row.key)} registerForm={(form) => { forms.current[row.key] = form; }}
+            isActive={activeGroupKey === row.key} onActivate={() => setActiveGroupKey(row.key)}
+            onDeactivate={() => setActiveGroupKey((current) => current === row.key ? '' : current)}
             onQuery={(text) => { setActiveGroupKey(row.key); setQueries((current) => ({ ...current, [row.key]: text })); }}
             isReadOnly={isReadOnly} isBusy={isBusy} onAdd={(text) => add(row, text)}
             onEdit={(childId) => edit({ kind: 'child', groupKey: row.key, childId })} />)}
@@ -214,13 +210,6 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
         </>}
         {error && <Text role="alert">{error}</Text>}
         <Button label="關閉" size="lg" isDisabled={isBusy} onClick={() => { void leave(true); }} />
-      </VStack>
-      {canAdd && <VStack padding={2} data-master-add-bar style={{ position: 'sticky', bottom: keyboardInset, marginTop: 'auto', flexShrink: 0, zIndex: 1, background: 'var(--color-background-surface)', minWidth: 0 }}>
-        <Button label={`新增「${activeQuery}」到${activeGroup.label}`} size="lg" variant="primary" width="100%"
-          style={{ minHeight: 'var(--spacing-12)', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
-          isDisabled={isBusy} onPointerDown={(event) => event.preventDefault()}
-          onClick={() => forms.current[activeGroupKey]?.requestSubmit()} />
-      </VStack>}
       </VStack>
     </BottomSheet>
   </>;
