@@ -357,17 +357,17 @@ function EntryPreview({ text, emptyMessage = '填寫必要欄位後，這裡會�
   const firstLine = (text || emptyMessage).split(/\r?\n/)[0];
   return (
     <VStack gap={2} as="section" aria-label="輸出預覽" data-entry-preview="" style={{ maxHeight: '30dvh', overflowY: 'auto', minHeight: 0 }}>
-      <style>{`@media (prefers-reduced-motion: reduce) {
-        [data-entry-preview] *, [data-entry-preview] *::before, [data-entry-preview] *::after {
-          animation: none !important;
-          transition: none !important;
-        }
-      }`}</style>
       <Collapsible
+        role="heading"
+        aria-level={3}
+        aria-label="輸出預覽"
+        // The rotating chevron's visual bounds exceed its layout box. Reserve
+        // end space so overflow-y:auto cannot briefly create an x scrollbar.
+        style={{ boxSizing: 'border-box', paddingInlineEnd: 'var(--spacing-1)' }}
         isOpen={isOpen}
         onOpenChange={setIsOpen}
         trigger={
-          <HStack gap={2} vAlign="center" style={{ minHeight: 'var(--spacing-12)', minWidth: 0 }}>
+          <HStack as="span" gap={2} vAlign="center" style={{ minHeight: 'var(--spacing-12)', minWidth: 0 }}>
             <Text weight="semibold" style={{ flexShrink: 0 }}>輸出預覽</Text>
             {!isOpen && <Text style={{ width: 0, flexGrow: 1, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{firstLine}</Text>}
           </HStack>
