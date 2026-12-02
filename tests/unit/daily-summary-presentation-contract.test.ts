@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dailyMarkup } from './helpers/react-daily';
-import { duplicateMaterialEditor, startMaterialEditor } from '../../src/daily/views/material-view';
+import { duplicateMaterialEditor, materialDirty, startMaterialEditor } from '../../src/daily/views/material-view';
 import { appState } from '../../src/app/state';
 
 import {
@@ -93,9 +93,10 @@ describe('React 日報資料列契約', () => {
     expect(html).toContain('data-material-editor=');
     expect(html).toContain('data-columns="2"');
     expect(html).toContain('＋加備註');
+    expect(html).toContain('連接工種');
+    expect(html).toContain('不連接');
     expect(html).not.toContain('進料備註');
     expect(html).not.toContain('刪除進料');
-    expect(html).not.toContain('複製為新進料');
   });
   it('進料已有備註時預設展開，編輯既有進料才有刪除', () => {
     const html = dailyMarkup((daily) => {
@@ -107,12 +108,11 @@ describe('React 日報資料列契約', () => {
     expect(html).toContain('進料備註');
     expect(html).not.toContain('＋加備註');
     expect(html).toContain('刪除進料');
-    expect(html).toContain('複製為新進料');
   });
-  it.each(['normal', 'independent'] as const)('複製 %s 進料只帶入可重用欄位，維持新增且不連接', (entryType) => {
+  it.each(['normal', 'independent'] as const)('複製 %s 進料帶入可重用欄位與有效連接，維持新增', (entryType) => {
     const entry = {
       ...createMaterialEntry(7, entryType),
-      connectedTradeSectionId: 'trade-source',
+      connectedTradeSectionId: entryType === 'independent' ? 'trade-source' : null,
       materialTypeId: 'type-steel', materialTypeSnapshot: '鋼筋',
       itemName: '原品名', quantity: '15', note: '當日備註',
       specification: 'SD420', unit: '噸',
@@ -120,6 +120,7 @@ describe('React 日報資料列契約', () => {
     };
     const before = structuredClone(entry);
     const html = dailyMarkup((daily) => {
+      daily.report.tradeSections.push({ ...createTrade('鋼筋', '甲', 0), id: 'trade-source' });
       daily.report.standaloneMaterialEntries.push(entry);
       duplicateMaterialEditor(entry);
     });
@@ -133,14 +134,29 @@ describe('React 日報資料列契約', () => {
       expect(editor.value[field]).toBe(entry[field]);
     }
     expect(editor.value).toMatchObject({
-      itemName: '', quantity: '', note: '', connectedTradeSectionId: null,
+      itemName: '', quantity: '', note: '', connectedTradeSectionId: entry.connectedTradeSectionId,
       sortOrder: 1, createdAt: '', updatedAt: '',
     });
     expect(entry).toEqual(before);
     expect(appState.daily.report.standaloneMaterialEntries).toEqual([before]);
     expect(html).not.toContain('刪除進料');
-    expect(html).not.toContain('複製為新進料');
     expect(html).not.toContain('進料備註');
+  });
+  it('複製時來源工種已不存在則清除連接', () => {
+    dailyMarkup(() => {
+      duplicateMaterialEditor({ ...createMaterialEntry(0, 'independent'), connectedTradeSectionId: 'missing' });
+    });
+    expect(appState.materialEditor!.value.connectedTradeSectionId).toBeNull();
+  });
+  it('新進料只選連接也視為未儲存，且選擇不改日報內容', () => {
+    dailyMarkup();
+    const before = structuredClone(appState.daily.report);
+    startMaterialEditor('normal');
+    expect(materialDirty()).toBe(false);
+    appState.materialEditor!.value.entryType = 'independent';
+    appState.materialEditor!.value.connectedTradeSectionId = 'trade-source';
+    expect(materialDirty()).toBe(true);
+    expect(appState.daily.report).toEqual(before);
   });
   it('沒有編輯狀態時不渲染任何 Sheet 內容，開關不改草稿', () => {
     const html = dailyMarkup((daily) => {
