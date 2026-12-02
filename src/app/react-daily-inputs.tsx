@@ -42,6 +42,7 @@ import {
   clearWorkItemDetails,
 } from '../daily/work-input';
 import { splitWorkInput } from '../daily/input-workflow';
+import { previewTradeEntry, previewMaterialEntry, previewContactEntry } from '../daily/entry-preview';
 import { canRestoreDetails, snapshotDetails, workUndoScope } from '../daily/work-detail-undo';
 import { applyLocationMemory, normalizeFloor } from '../daily/floor';
 import { discardMaterialEditor, duplicateMaterialEditor, materialDirty, startMaterialEditor } from '../daily/views/material-view';
@@ -348,6 +349,15 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
   );
 }
 
+function EntryPreview({ text, emptyMessage = '填寫必要欄位後，這裡會顯示這筆的輸出文字。' }: { text: string; emptyMessage?: string }) {
+  return (
+    <VStack gap={2} as="section" aria-label="輸出預覽">
+      <Heading level={3}>輸出預覽</Heading>
+      {text ? <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{text}</pre> : <Text>{emptyMessage}</Text>}
+    </VStack>
+  );
+}
+
 function TradeEditor({ trade }: { trade: TradeSection }) {
   const [epoch, setEpoch] = useState(0);
   const [query, setQuery] = useState(
@@ -560,6 +570,9 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
           已連接 {appState.daily.linkedMaterialEntries(trade.id).length} 筆進料
         </Text>
       )}
+      {/* query is local to this editor: preview updates keep Typeahead's key,
+          focus and IME engine, without notifying the page or saving anything. */}
+      <EntryPreview text={previewTradeEntry(appState.daily.report, trade.id, query)} />
     </VStack>
   );
 }
@@ -1113,6 +1126,9 @@ export function DailyInputs() {
         </Grid>}>
         {appState.materialEditor && <VStack gap={4}>
           <MaterialEditor key={appState.materialEditor.id} connection={materialConnection(appState.materialEditor.value)} />
+          <EntryPreview text={previewMaterialEntry(report, appState.materialEditor.value)}
+            emptyMessage={appState.materialEditor.value.entryType === 'independent' && !appState.materialEditor.value.connectedTradeSectionId
+              ? '獨立進料尚未連接工種，不會輸出到日報。' : undefined} />
           {appState.materialEditor.originalId && <Button label="刪除進料" size="lg" variant="destructive" isDisabled={locked()} onClick={() => {
             const id = appState.materialEditor?.originalId;
             if (id) { appState.materialEditor = null; void remove('material', id); }
@@ -1127,6 +1143,7 @@ export function DailyInputs() {
         </Grid>}>
         {appState.contactEditor && <VStack gap={4}>
           <ContactEditor key={appState.contactEditor.id} />
+          <EntryPreview text={previewContactEntry(report, appState.contactEditor)} />
           {appState.contactEditor.originalId && <Button label="刪除聯絡事項" size="lg" variant="destructive" isDisabled={locked()} onClick={() => {
             const id = appState.contactEditor?.originalId;
             if (id) { appState.contactEditor = null; persistEntryDraft(); void remove('contact', id); }

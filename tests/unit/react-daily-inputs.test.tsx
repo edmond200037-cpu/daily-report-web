@@ -1,5 +1,41 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
 import { addBarMarkup, dailyMarkup } from './helpers/react-daily';
+import { appState } from '../../src/app/state';
+import { DailyInputs } from '../../src/app/react-daily-inputs';
+import { createContact, createMaterialEntry, createTrade, createWorkItem } from '../../src/domain/daily';
+import { editContactEntry } from '../../src/daily/entry-workflow';
+import { restoreWorkDrafts } from '../../src/daily/work-input';
+import { previewContactEntry, previewMaterialEntry, previewTradeEntry } from '../../src/daily/entry-preview';
+import { persistEntryDraft } from '../../src/daily/views/daily-entry';
+
+// Portals have no server markup; expose only open sheets for layout contracts.
+vi.mock('@astryxdesign/core/BottomSheet', () => ({
+  BottomSheet: ({ isOpen, label, children }: { isOpen: boolean; label: string; children: ReactNode }) =>
+    isOpen ? <section aria-label={`${label}面板`}>{children}</section> : null,
+}));
+vi.mock('../../src/daily/views/daily-entry', () => ({
+  persistEntryDraft: vi.fn(), commitInputMemories: vi.fn(), showEntrySaveError: vi.fn(),
+}));
+
+afterEach(() => { restoreWorkDrafts([]); vi.clearAllMocks(); });
+
+function editors() {
+  dailyMarkup((daily) => {
+    const trade = createTrade('模板工程', '甲廠商', 0);
+    trade.workerCount = '3';
+    trade.workItems = [{ ...createWorkItem(0), taskTextSnapshot: '組模' }];
+    daily.report.tradeSections = [trade];
+    daily.expandedId = trade.id;
+    const material = { ...createMaterialEntry(0), materialTypeSnapshot: '鋼筋', itemName: '#4鋼筋', supplierNameSnapshot: '乙供應商', quantity: '2', unit: '噸' };
+    appState.materialEditor = { id: material.id, originalId: material.id, value: material, errors: [] };
+    appState.contactEditor = editContactEntry({ ...createContact(0), tradeNameSnapshot: '模板工程', vendorNameSnapshot: '甲廠商' }, daily.report.date);
+    appState.contactEditor.taskQuery = '確認圖面';
+  });
+  return appState.daily.report.tradeSections[0];
+}
 
 describe('React 日報輸入區', () => {
   it('四區依工作順序呈現，新增動作在工具列', () => {
@@ -16,5 +52,81 @@ describe('React 日報輸入區', () => {
       'add-special',
     ])
       expect(addBarMarkup()).toContain(`data-daily-action="${action}"`);
+  });
+
+  it('三個編輯面板在欄位之後、刪除之前顯示單筆輸出，特殊事項不加預覽', () => {
+    const trade = editors();
+    const html = renderToStaticMarkup(<DailyInputs />);
+    expect(html.match(/aria-label="輸出預覽"/g)).toHaveLength(3);
+    for (const output of [
+      previewTradeEntry(appState.daily.report, trade.id),
+      previewMaterialEntry(appState.daily.report, appState.materialEditor!.value),
+      previewContactEntry(appState.daily.report, appState.contactEditor!),
+    ]) expect(html).toContain(output);
+    const panels = html.split(/aria-label="(?:施工紀錄|進料|聯絡事項)面板"/).slice(1);
+    for (const [index, name] of ['施工紀錄', '進料', '聯絡事項'].entries()) {
+      expect(panels[index].indexOf('輸出預覽')).toBeLessThan(panels[index].indexOf(`刪除${name}`));
+    }
+    expect(html).toContain('white-space:pre-wrap;overflow-wrap:anywhere;font:inherit');
+  });
+
+  it('尚未加入的工項草稿進入預覽，report、工項與保存流程不變', () => {
+    const trade = editors();
+    const before = structuredClone(appState.daily.report);
+    const update = vi.spyOn(appState.daily, 'update');
+    const flush = vi.spyOn(appState.daily, 'flush');
+    for (const text of ['拆', '拆模']) {
+      restoreWorkDrafts([[trade.id, text]]);
+      const html = renderToStaticMarkup(<DailyInputs />);
+      expect(html).toContain(previewTradeEntry(appState.daily.report, trade.id, text));
+      expect(html).toContain(`組模、${text}。`);
+    }
+    expect(appState.daily.report).toEqual(before);
+    expect(trade.workItems).toHaveLength(1);
+    expect(update).not.toHaveBeenCalled();
+    expect(flush).not.toHaveBeenCalled();
+    expect(persistEntryDraft).not.toHaveBeenCalled();
+  });
+
+  it('獨立進料未連接與一般空白內容有清楚提示', () => {
+    editors();
+    Object.assign(appState.materialEditor!.value, { entryType: 'independent', connectedTradeSectionId: null });
+    appState.contactEditor!.taskQuery = '';
+    const html = renderToStaticMarkup(<DailyInputs />);
+    expect(html).toContain('獨立進料尚未連接工種，不會輸出到日報。');
+    expect(html).toContain('填寫必要欄位後，這裡會顯示這筆的輸出文字。');
+  });
+
+  it('開關面板及修改 editor-local 草稿不改 report，也不因顯示預覽寫入草稿', () => {
+    const trade = editors();
+    const before = structuredClone(appState.daily.report);
+    const material = appState.materialEditor;
+    const contact = appState.contactEditor;
+    const update = vi.spyOn(appState.daily, 'update');
+    const flush = vi.spyOn(appState.daily, 'flush');
+    for (const open of [false, true, false, true]) {
+      appState.daily.expandedId = open ? trade.id : null;
+      appState.materialEditor = open ? material : null;
+      appState.contactEditor = open ? contact : null;
+      if (open) {
+        material!.value.quantity = '5';
+        contact!.taskQuery = '通知進料';
+      }
+      renderToStaticMarkup(<DailyInputs />);
+      expect(appState.daily.report).toEqual(before);
+    }
+    expect(update).not.toHaveBeenCalled();
+    expect(flush).not.toHaveBeenCalled();
+    expect(persistEntryDraft).not.toHaveBeenCalled();
+  });
+
+  it('工項預覽沿用局部 query，不新增整頁通知或改變 Typeahead 組字保護', () => {
+    const source = readFileSync('src/app/react-daily-inputs.tsx', 'utf8');
+    expect(source).toContain('previewTradeEntry(appState.daily.report, trade.id, query)');
+    expect(source).toContain('event.nativeEvent.isComposing');
+    expect(source).toContain('event.keyCode === 229');
+    expect(source).toContain('key={epoch}');
+    const display = source.slice(source.indexOf('function EntryPreview('), source.indexOf('function TradeEditor('));
+    expect(display).not.toMatch(/notifyReact|persistEntryDraft|\.flush\(|\.update\(/);
   });
 });
