@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { addBarMarkup, dailyMarkup } from './helpers/react-daily';
 import { appState } from '../../src/app/state';
 import { DailyInputs } from '../../src/app/react-daily-inputs';
-import { createContact, createMaterialEntry, createTrade, createWorkItem } from '../../src/domain/daily';
+import { createContact, createMaterialEntry, createSpecial, createTrade, createWorkItem } from '../../src/domain/daily';
 import { editContactEntry } from '../../src/daily/entry-workflow';
 import { restoreWorkDrafts } from '../../src/daily/work-input';
 import { previewContactEntry, previewMaterialEntry, previewTradeEntry } from '../../src/daily/entry-preview';
@@ -54,23 +54,57 @@ describe('React 日報輸入區', () => {
       expect(addBarMarkup()).toContain(`data-daily-action="${action}"`);
   });
 
-  it('三個編輯面板顯示單筆輸出，預覽在建議輸入區上方與刪除之前', () => {
+  it('三個編輯面板在操作 footer 的主要按鈕之前顯示單筆輸出，捲動內容與特殊事項不加預覽', () => {
     const trade = editors();
+    const special = createSpecial(0);
+    appState.daily.report.specialItems = [special];
+    appState.justAddedEntry = { kind: 'special', id: special.id };
     const html = renderToStaticMarkup(<DailyInputs />);
-    expect(html.match(/aria-label="輸出預覽"/g)).toHaveLength(3);
+    expect(html.match(/<section[^>]*aria-label="輸出預覽"/g)).toHaveLength(3);
+    expect(html.match(/<h3[^>]*aria-label="輸出預覽"/g)).toHaveLength(3);
+    expect(html.match(/aria-expanded="true" aria-controls=/g)).toHaveLength(3);
     for (const output of [
       previewTradeEntry(appState.daily.report, trade.id),
       previewMaterialEntry(appState.daily.report, appState.materialEditor!.value),
       previewContactEntry(appState.daily.report, appState.contactEditor!),
     ]) expect(html).toContain(output);
     const panels = html.split(/aria-label="(?:施工紀錄|進料|聯絡事項)面板"/).slice(1);
-    expect(panels[0].indexOf('data-daily-field="workerCount"')).toBeLessThan(panels[0].indexOf('aria-label="輸出預覽"'));
-    expect(panels[0].indexOf('aria-label="輸出預覽"')).toBeLessThan(panels[0].indexOf('搜尋或輸入下一個工項'));
-    expect(panels[1].indexOf('aria-label="輸出預覽"')).toBeLessThan(panels[1].indexOf('材料類型'));
-    expect(panels[2].indexOf('aria-label="輸出預覽"')).toBeLessThan(panels[2].indexOf('聯絡廠商'));
+    expect(panels[0].indexOf('aria-label="輸出預覽"')).toBeGreaterThan(panels[0].indexOf('data-daily-field="workerCount"'));
+    expect(panels[0].indexOf('aria-label="輸出預覽"')).toBeGreaterThan(panels[0].indexOf('搜尋或輸入下一個工項'));
+    expect(panels[1].indexOf('aria-label="輸出預覽"')).toBeGreaterThan(panels[1].indexOf('材料類型'));
+    expect(panels[2].indexOf('aria-label="輸出預覽"')).toBeGreaterThan(panels[2].indexOf('聯絡廠商'));
     for (const [index, name] of ['施工紀錄', '進料', '聯絡事項'].entries()) {
-      expect(panels[index].indexOf('輸出預覽')).toBeLessThan(panels[index].indexOf(`刪除${name}`));
+      const panel = panels[index].split('aria-label="特殊事項面板"')[0];
+      const footerStart = panel.indexOf(`aria-label="${name}操作"`);
+      expect(footerStart).toBeGreaterThan(-1);
+      expect(panel.slice(0, footerStart)).not.toContain('aria-label="輸出預覽"');
+      const footer = panel.slice(footerStart).split('</footer>')[0];
+      expect(footer).toContain('aria-label="輸出預覽"');
+      expect(footer).toContain('aria-expanded="true"');
+      expect(footer).toMatch(/<button[^>]*aria-expanded="true"[^>]*aria-controls=/);
+      expect(footer).not.toContain('<style');
+      const heading = footer.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/);
+      expect(heading).toBeTruthy();
+      expect(heading![1]).toMatch(/^<button\b[\s\S]*<\/button>$/);
+      expect(heading![1].match(/<button\b/g)).toHaveLength(1);
+      expect(heading![1]).not.toContain('<pre');
+      const output = [
+        previewTradeEntry(appState.daily.report, trade.id),
+        previewMaterialEntry(appState.daily.report, appState.materialEditor!.value),
+        previewContactEntry(appState.daily.report, appState.contactEditor!),
+      ][index];
+      expect(heading![1]).not.toContain(output);
+      expect(footer.indexOf('</h3>')).toBeLessThan(footer.indexOf(output));
+      const controlledId = footer.match(/aria-expanded="true" aria-controls="([^"]+)"/)?.[1];
+      expect(controlledId).toBeTruthy();
+      expect(footer).toContain(`id="${controlledId}"`);
+      const action = ['finish-entry', 'save-material', 'save-contact'][index];
+      expect(footer.indexOf('aria-label="輸出預覽"')).toBeLessThan(footer.indexOf(`data-daily-action="${action}"`));
+      expect(footer).toContain('max-height:30dvh;overflow-y:auto;min-height:0');
+      expect(footer).not.toContain(`刪除${name}`);
     }
+    expect(html.split('aria-label="特殊事項面板"')[1]).not.toContain('aria-label="輸出預覽"');
+    appState.justAddedEntry = null;
     expect(html).toContain('white-space:pre-wrap;overflow-wrap:anywhere;font:inherit');
   });
 

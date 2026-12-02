@@ -32,6 +32,13 @@ export function locationChipText(start: string, end: string, location: string): 
   return [floors, location].filter((part) => part.trim()).join('・') || '＋位置';
 }
 const drafts = new Map<string, string>();
+const draftListeners = new Set<() => void>();
+export function subscribeWorkDrafts(listener: () => void): () => void {
+  draftListeners.add(listener);
+  return () => { draftListeners.delete(listener); };
+}
+export function workDraft(id: string): string { return drafts.get(id) ?? ''; }
+function notifyWorkDrafts(): void { for (const listener of draftListeners) listener(); }
 export function snapshotWorkDrafts(): Array<[string, string]> { return [...drafts]; }
-export function restoreWorkDrafts(values: Array<[string, string]>): void { drafts.clear(); for (const [id, text] of values) drafts.set(id, text); }
-export function consumeWorkDrafts(): Array<[string, string]> { const result = [...drafts]; drafts.clear(); return result; }
+export function restoreWorkDrafts(values: Array<[string, string]>): void { drafts.clear(); for (const [id, text] of values) drafts.set(id, text); notifyWorkDrafts(); }
+export function consumeWorkDrafts(): Array<[string, string]> { const result = [...drafts]; drafts.clear(); notifyWorkDrafts(); return result; }
