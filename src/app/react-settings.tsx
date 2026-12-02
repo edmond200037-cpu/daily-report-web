@@ -64,7 +64,7 @@ export function MasterSettings() {
   const label = section === 'sites' ? '工地名稱' : section === 'locations' ? '位置' : '模板內容';
   const rows = section === 'templates' ? appState.settingsTemplates.map((row) => ({ id: row.id, name: row.text })) : appState.settingsRows;
   return <SettingsFrame title={title}>
-    <TextInput label={section === 'trade-tasks' ? '搜尋工種或工項' : `搜尋${title}`} size="lg" type="search" value={query} onChange={setQuery} />
+    <TextInput label={section === 'trade-tasks' ? '搜尋工種、工項或廠商' : `搜尋${title}`} size="lg" type="search" value={query} onChange={setQuery} />
     {section === 'trade-tasks' ? <TradeSettings query={query} /> : section === 'materials' ? <MaterialsSettings query={query} /> : <>
       <Button label={`新增${title}`} size="lg" data-settings-action="add" />
       {settingsState.adding && <NameForm label={label} />}

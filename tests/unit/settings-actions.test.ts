@@ -20,7 +20,7 @@ vi.mock('../../src/app/state', () => ({ appState: mocks.app, settingsState: mock
 vi.mock('../../src/app/shell', () => ({ normalizeSearch: (name: string) => name.trim().toLowerCase() }));
 vi.mock('../../src/settings/views/settings-view', () => ({ refreshSettings: mocks.refresh }));
 
-import { deleteTradeWithConfirm, rejectMaterialItemWithConfirm, saveMaterialMemoryItem, saveMaterialTypeSettings, saveSettingsForm, saveTradeSettings } from '../../src/settings/settings-actions';
+import { deleteTradeChildWithConfirm, deleteTradeWithConfirm, rejectMaterialItemWithConfirm, saveMaterialMemoryItem, saveMaterialTypeSettings, saveSettingsForm, saveTradeSettings } from '../../src/settings/settings-actions';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -42,6 +42,24 @@ beforeEach(() => {
 });
 
 describe('設定動作抽離維持既有行為', () => {
+  it('子工項與廠商刪除保留原確認文字及草稿合併流程', async () => {
+    for (const kind of ['tasks', 'vendors'] as const) {
+      mocks.order.length = 0;
+      expect(await deleteTradeChildWithConfirm(kind, 'child', '綁紮')).toBe(true);
+      expect(mocks.confirm).toHaveBeenLastCalledWith('確定刪除「綁紮」？\n\n此操作將影響設定記憶與目前草稿中的相關內容；既有日報快照與已複製文字不受影響。');
+      expect(mocks.repository.deleteMemory).toHaveBeenLastCalledWith(kind, 'child');
+      expect(mocks.order).toEqual(['merge', 'render']);
+      expect(mocks.settings.editingId).toBeNull();
+    }
+  });
+  it('取消子項刪除不改草稿、不保存、不清理編輯', async () => {
+    mocks.settings.editingId = 'child';
+    mocks.confirm.mockResolvedValueOnce(false);
+    expect(await deleteTradeChildWithConfirm('vendors', 'child', '甲公司')).toBe(false);
+    expect(mocks.repository.deleteMemory).not.toHaveBeenCalled();
+    expect(mocks.order).toEqual([]);
+    expect(mocks.settings.editingId).toBe('child');
+  });
   it('直接儲存工項與廠商不需先改全域編輯狀態，保存順序不變', async () => {
     for (const kind of ['tasks', 'vendors'] as const) {
       mocks.order.length = 0;
