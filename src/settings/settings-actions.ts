@@ -1,5 +1,5 @@
 import { confirmAction } from '../app/react-confirm';
-import { listMemories, deleteMemory, deleteMaterialType, saveMemory, saveLocationMemory, saveTemplate, loadDailyDraft, createMaterialType, renameMaterialType, updateMaterialMemoryItem, rejectMaterialMemoryItem } from '../data/daily-repository';
+import { listMemories, deleteMemory, deleteMaterialType, saveMemory, saveLocationMemory, saveTemplate, loadDailyDraft, createMaterialType, createMaterialMemoryItem, renameMaterialType, updateMaterialMemoryItem, rejectMaterialMemoryItem, type MaterialMemoryField } from '../data/daily-repository';
 import { persistActiveMemoryPartition } from '../data/memory-partition';
 import { renderApp } from '../main';
 import { appState, settingsState } from '../app/state';
@@ -16,6 +16,8 @@ export async function rejectMaterialItemWithConfirm(id: string): Promise<boolean
 目前草稿中使用此值的進料欄位會被清空；既有定稿不受影響。`)) return false; try { appState.daily.report = await rejectMaterialMemoryItem(appState.daily.report, id); await persistActiveMemoryPartition(); } catch (error) { alert(error instanceof Error ? error.message : '刪除失敗。'); succeeded = false; } await refreshSettings(); await renderApp(); return succeeded; }
 
 export async function saveMaterialMemoryItem(id: string, value: string): Promise<boolean> { try { appState.daily.report = await updateMaterialMemoryItem(appState.daily.report, id, value); await persistActiveMemoryPartition(); await refreshSettings(); await renderApp(); return true; } catch (error) { alert(error instanceof Error ? error.message : '儲存失敗。'); return false; } }
+
+export async function addMaterialMemoryItemSettings(typeId: string, field: MaterialMemoryField, value: string): Promise<boolean> { try { await createMaterialMemoryItem(typeId, field, value); await persistActiveMemoryPartition(); await refreshSettings(); await renderApp(); return true; } catch (error) { alert(error instanceof Error ? error.message : '儲存失敗。'); return false; } }
 
 export type SettingsSaveContext = Pick<typeof settingsState, 'activeSection' | 'editingKind' | 'editingId' | 'selectedTradeTypeId'>;
 

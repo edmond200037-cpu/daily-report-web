@@ -6,6 +6,8 @@ import { mergeEditorIntent, refreshCompleteness } from '../daily/input-workflow'
 import { DAILY_TEMPLATE_VERSION, timestamp, type DailyReportV3, type FinalizedDailyReport, type TradeSection, type WorkItem, type MaterialEntry, type ContactItem } from '../domain/daily';
 import { openDatabase, STORES } from './db.js';
 import { loadActiveSharedScope } from '../sync/context';
+import { loadSharedContext } from './local/shared-context';
+import { canEditSite } from '../domain/shared';
 import { buildSyncOperation } from '../sync/outbox';
 import type { SyncOperation } from '../sync/types';
 import { buildFieldMutations } from '../sync/field-mutations';
@@ -136,6 +138,37 @@ export async function saveContactEntry(report: DailyReportV3, contact: ContactIt
 
 export async function listMaterialTypes(status: MemoryStatus | 'all' = 'confirmed'): Promise<MaterialType[]> { const database = await db(); try { return (await request(database.transaction('material_types').objectStore('material_types').getAll()) as MaterialType[]).filter((row) => status === 'all' || (row.status ?? 'confirmed') === status).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)); } finally { database.close(); } }
 export async function createMaterialType(value: string): Promise<void> { const database = await db(); try { const tx = database.transaction('material_types', 'readwrite'); const store = tx.objectStore('material_types'); const types = await request(store.getAll()) as MaterialType[]; const name = materialTypeName(value); const error = materialTypeError(name, types); if (error) throw new Error(error); const stamp = now(); store.put({ id: crypto.randomUUID(), name, normalizedName: normalizeName(name), sortOrder: types.length, usageCount: 0, finalizedUsageCount: 0, lastUsedAt: null, recentUnit: '', recentSupplierName: '', createdAt: stamp, updatedAt: stamp, status: 'confirmed' } satisfies MaterialType); await txDone(tx); } finally { database.close(); } }
+/** Settings additions are manual master data, not effective-use learning events. */
+export async function createMaterialMemoryItem(materialTypeId: string, fieldType: MaterialMemoryField, value: string): Promise<void> {
+  const scope = await loadActiveSharedScope();
+  if (scope && !canEditSite((await loadSharedContext(scope.userId)).activeSiteRole)) throw new Error('檢視者無法修改工地記憶。');
+  const cleaned = cleanName(value);
+  if (!cleaned) throw new Error('請輸入名稱。');
+  if (cleaned.length > 50) throw new Error('名稱不可超過 50 字。');
+  if (!['itemName', 'specification', 'supplier', 'unit'].includes(fieldType)) throw new Error('材料記憶欄位不正確。');
+  const database = await db();
+  try {
+    const tx = database.transaction(['material_types', 'material_memory_items'], 'readwrite');
+    const typeStore = tx.objectStore('material_types');
+    const type = await request(typeStore.get(materialTypeId)) as MaterialType | undefined;
+    if (!type) throw new Error('找不到材料類型。');
+    const store = tx.objectStore('material_memory_items');
+    const memories = await request(store.getAll()) as MaterialMemoryItem[];
+    const normalizedValue = normalizeName(cleaned);
+    const existing = memories.find((row) => row.materialTypeId === materialTypeId && row.fieldType === fieldType && row.normalizedValue === normalizedValue);
+    const stamp = now();
+    // Like review confirmationSelection, a confirmed child requires its parent.
+    if (type.status === 'candidate') typeStore.put({ ...type, status: 'confirmed', manuallyConfirmed: true, updatedAt: stamp });
+    if (existing) {
+      // Match the review confirmation effect, preserving identity and usage history.
+      if (existing.status === 'candidate') store.put({ ...existing, status: 'confirmed', manuallyConfirmed: true, updatedAt: stamp });
+    } else {
+      store.put({ id: crypto.randomUUID(), materialTypeId, fieldType, value: cleaned, normalizedValue, usageCount: 0, finalizedUsageCount: 0, lastUsedAt: stamp, createdAt: stamp, updatedAt: stamp, status: 'confirmed' } satisfies MaterialMemoryItem);
+    }
+    await txDone(tx);
+  } finally { database.close(); }
+}
+
 export async function listMaterialMemory(status: MemoryStatus | 'all' = 'confirmed'): Promise<MaterialMemoryItem[]> { const database = await db(); try { return (await request(database.transaction('material_memory_items').objectStore('material_memory_items').getAll()) as MaterialMemoryItem[]).filter((row) => status === 'all' || (row.status ?? 'confirmed') === status); } finally { database.close(); } }
 export async function listMemoryCandidates(): Promise<MemoryCandidate[]> { const [sites, allTrades, vendors, tasks, locations, allTypes, items] = await Promise.all([listMemories('sites', undefined, 'candidate'), listMemories('trades', undefined, 'all'), listMemories('vendors', undefined, 'candidate'), listMemories('tasks', undefined, 'candidate'), listMemories('locations', undefined, 'candidate'), listMaterialTypes('all'), listMaterialMemory('candidate')]); const trades = allTrades.filter((row) => row.status === 'candidate'); const types = allTypes.filter((row) => row.status === 'candidate'); const tradeById = new Map(allTrades.map((row) => [row.id, row])); const typeById = new Map(allTypes.map((row) => [row.id, row])); const named = (kind: Extract<MemoryKind, 'sites' | 'trades' | 'vendors' | 'tasks' | 'locations'>, values: NamedMemory[]) => values.map((row) => { const parent = row.tradeTypeId ? tradeById.get(row.tradeTypeId) : undefined; return { key: memoryCandidateKey(kind, row.id), kind, id: row.id, name: row.name, parentName: parent?.name, parentKey: parent?.status === 'candidate' ? memoryCandidateKey('trades', parent.id) : undefined, usageCount: row.usageCount, finalizedUsageCount: row.finalizedUsageCount ?? 0, lastUsedAt: row.lastUsedAt }; }); return [...named('sites', sites), ...named('trades', trades), ...named('vendors', vendors), ...named('tasks', tasks), ...named('locations', locations), ...types.map((row) => ({ key: memoryCandidateKey('material-types', row.id), kind: 'material-types' as const, id: row.id, name: row.name, usageCount: row.usageCount, finalizedUsageCount: row.finalizedUsageCount ?? 0, lastUsedAt: row.lastUsedAt })), ...items.map((row) => { const parent = typeById.get(row.materialTypeId); return { key: memoryCandidateKey('material-items', row.id), kind: 'material-items' as const, id: row.id, name: row.value, parentName: parent?.name, parentKey: parent?.status === 'candidate' ? memoryCandidateKey('material-types', parent.id) : undefined, fieldType: row.fieldType, usageCount: row.usageCount, finalizedUsageCount: row.finalizedUsageCount ?? 0, lastUsedAt: row.lastUsedAt }; })]; }
 export async function confirmMemoryCandidates(keys: MemoryCandidateKey[]): Promise<void> { const database = await db(); try { const stores = ['sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'location_memories', 'material_types', 'material_memory_items']; const tx = database.transaction(stores, 'readwrite'); const lookup: Record<MemoryKind, string> = { sites: 'sites', trades: 'trade_types', vendors: 'trade_vendors', tasks: 'trade_tasks', locations: 'location_memories', 'material-types': 'material_types', 'material-items': 'material_memory_items' }; for (const key of keys) { const separator = key.indexOf(':'); const kind = key.slice(0, separator) as MemoryKind; const id = key.slice(separator + 1); const store = lookup[kind]; if (!store || !id) continue; const row = await request(tx.objectStore(store).get(id)) as Record<string, unknown> | undefined; if (row) tx.objectStore(store).put({ ...row, status: 'confirmed', manuallyConfirmed: true, updatedAt: now() }); } await txDone(tx); } finally { database.close(); } }

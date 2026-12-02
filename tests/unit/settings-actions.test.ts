@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => {
   const report = { tradeSections: [{ tradeTypeId: 'trade' }], contacts: [{ tradeTypeId: 'trade' }] };
   return {
     order, report,
-    repository: { listMemories: vi.fn(), deleteMemory: vi.fn(), saveMemory: call('saveMemory'), saveLocationMemory: call('saveLocationMemory'), saveTemplate: call('saveTemplate'), loadDailyDraft: vi.fn(), createMaterialType: call('createMaterialType'), renameMaterialType: vi.fn(), updateMaterialMemoryItem: vi.fn(), rejectMaterialMemoryItem: vi.fn() },
+    repository: { listMemories: vi.fn(), deleteMemory: vi.fn(), saveMemory: call('saveMemory'), saveLocationMemory: call('saveLocationMemory'), saveTemplate: call('saveTemplate'), loadDailyDraft: vi.fn(), createMaterialType: call('createMaterialType'), createMaterialMemoryItem: call('createMaterialMemoryItem'), renameMaterialType: vi.fn(), updateMaterialMemoryItem: vi.fn(), rejectMaterialMemoryItem: vi.fn() },
     persist: call('persist'), render: call('render'), refresh: call('refresh'), confirm: vi.fn(), alert: vi.fn(),
     app: { daily: { report, mergeRemote: vi.fn() }, settingsTrades: [{ id: 'trade', name: '鋼筋' }], settingsMaterialMemory: [{ id: 'item', value: '水泥' }] },
     settings: { activeSection: 'sites', editingId: null as string | null, adding: false, dirty: false, selectedTradeTypeId: null as string | null, editingKind: null as string | null, editingMaterialItemId: null as string | null },
@@ -20,7 +20,7 @@ vi.mock('../../src/app/state', () => ({ appState: mocks.app, settingsState: mock
 vi.mock('../../src/app/shell', () => ({ normalizeSearch: (name: string) => name.trim().toLowerCase() }));
 vi.mock('../../src/settings/views/settings-view', () => ({ refreshSettings: mocks.refresh }));
 
-import { deleteTradeChildWithConfirm, deleteTradeWithConfirm, rejectMaterialItemWithConfirm, saveMaterialMemoryItem, saveMaterialTypeSettings, saveSettingsForm, saveTradeSettings } from '../../src/settings/settings-actions';
+import { addMaterialMemoryItemSettings, deleteTradeChildWithConfirm, deleteTradeWithConfirm, rejectMaterialItemWithConfirm, saveMaterialMemoryItem, saveMaterialTypeSettings, saveSettingsForm, saveTradeSettings } from '../../src/settings/settings-actions';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -42,6 +42,28 @@ beforeEach(() => {
 });
 
 describe('設定動作抽離維持既有行為', () => {
+  it('新增材料子項依序保存、同步分區、刷新並重繪，不變更草稿', async () => {
+    expect(await addMaterialMemoryItemSettings('type', 'supplier', '甲公司')).toBe(true);
+    expect(mocks.repository.createMaterialMemoryItem).toHaveBeenCalledWith('type', 'supplier', '甲公司');
+    expect(mocks.order).toEqual(['createMaterialMemoryItem', 'persist', 'refresh', 'render']);
+    expect(mocks.app.daily.report).toBe(mocks.report);
+    expect(mocks.app.daily.mergeRemote).not.toHaveBeenCalled();
+  });
+  it('新增材料子項失敗回傳 false 並保留原始錯誤', async () => {
+    mocks.repository.createMaterialMemoryItem.mockRejectedValueOnce(new Error('找不到材料類型。'));
+    expect(await addMaterialMemoryItemSettings('missing', 'unit', '包')).toBe(false);
+    expect(mocks.alert).toHaveBeenCalledWith('找不到材料類型。');
+    expect(mocks.persist).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.render).not.toHaveBeenCalled();
+  });
+  it('新增材料子項的分區保存失敗也回報錯誤，不刷新', async () => {
+    mocks.persist.mockRejectedValueOnce(new Error('分區保存失敗。'));
+    expect(await addMaterialMemoryItemSettings('type', 'unit', '包')).toBe(false);
+    expect(mocks.alert).toHaveBeenCalledWith('分區保存失敗。');
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.render).not.toHaveBeenCalled();
+  });
   it('子工項與廠商刪除保留原確認文字及草稿合併流程', async () => {
     for (const kind of ['tasks', 'vendors'] as const) {
       mocks.order.length = 0;
