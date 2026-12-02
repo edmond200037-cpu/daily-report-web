@@ -1,0 +1,142 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
+import { MasterDetailSheet, type MasterDetailSheetProps } from '../../src/app/react-master-detail-sheet';
+
+// Shallow hook driver: tests transitions without mounting the application/runtime.
+const hooks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, confirm: vi.fn(async () => true) }));
+vi.mock('react', async (original) => ({
+  ...await original<typeof import('react')>(),
+  useState: (initial: unknown) => {
+    const index = hooks.cursor++;
+    const slots = hooks.slots;
+    if (!(index in slots)) slots[index] = initial;
+    return [slots[index], (next: unknown) => { slots[index] = typeof next === 'function' ? next(slots[index]) : next; }];
+  },
+  useRef: (initial: unknown) => {
+    const index = hooks.cursor++;
+    if (!(index in hooks.slots)) hooks.slots[index] = { current: initial };
+    return hooks.slots[index];
+  },
+  useId: () => 'group',
+}));
+vi.mock('../../src/app/react-confirm', () => ({ confirmAction: hooks.confirm }));
+vi.mock('../../src/app/sync-runtime', () => ({ isReadOnlySite: () => false }));
+vi.mock('../../src/app/shell', () => ({ normalizeSearch: (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase() }));
+
+type Element = ReactElement<Record<string, any>>;
+function elements(node: ReactNode): Element[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement(node)) return [];
+  const element = node as Element;
+  return [element, ...elements(element.props.children)];
+}
+function driver(render: () => ReactNode) {
+  const slots: unknown[] = [];
+  return () => { hooks.slots = slots; hooks.cursor = 0; return elements(render()); };
+}
+const byLabel = (tree: Element[], label: string) => tree.find((element) => element.props.label === label)!;
+const groupElement = (tree: Element[]) => tree.find((element) => typeof element.type === 'function' && element.type.name === 'MasterGroup')!;
+const enter = (input: Element, extra = {}) => input.props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault: vi.fn(), ...extra });
+
+beforeEach(() => { hooks.confirm.mockClear(); hooks.confirm.mockResolvedValue(true); });
+
+describe('詳細 Sheet 搜尋新增與導覽', () => {
+  function setup(overrides: Partial<MasterDetailSheetProps> = {}) {
+    let open!: (target?: { kind: 'rename' }) => void;
+    const add = vi.fn(async () => true);
+    const props: MasterDetailSheetProps = {
+      parent: { id: 't', name: '土木' },
+      groups: [{ key: 'tasks', label: '工項', items: [{ id: 'a', value: 'RC 基礎' }], onAdd: add, onSave: vi.fn(async () => true) }],
+      onRename: vi.fn(async () => true), trigger: (callback) => { open = callback; return null; }, ...overrides,
+    };
+    const render = driver(() => MasterDetailSheet(props));
+    render(); open();
+    let current = groupElement(render());
+    const drawGroup = driver(() => (current.type as (props: any) => ReactNode)(current.props));
+    const renderGroup = () => { current = groupElement(render()); return drawGroup(); };
+    return { render, renderGroup, props, add };
+  }
+  it('連續新增只清空輸入框，Sheet 與詳細頁不變，焦點留在輸入框', async () => {
+    const { render, renderGroup, add } = setup();
+    const focus = vi.fn();
+    for (const value of ['開挖', '模板', '綁紮']) {
+      let tree = renderGroup();
+      tree.find((element) => element.type === 'form')!.props.ref.current = { querySelector: () => ({ focus }) };
+      byLabel(tree, '搜尋或新增工項').props.onChange(value);
+      tree = renderGroup();
+      enter(byLabel(tree, '搜尋或新增工項'));
+      await vi.waitFor(() => expect(add).toHaveBeenLastCalledWith(value));
+      await Promise.resolve();
+      expect(byLabel(renderGroup(), '搜尋或新增工項').props.value).toBe('');
+      expect(byLabel(render(), '土木').props.isOpen).toBe(true);
+      expect(byLabel(render(), '改名：土木')).toBeDefined();
+    }
+    expect(add).toHaveBeenCalledTimes(3);
+    expect(focus).toHaveBeenCalledTimes(3);
+  });
+  it('正規化重複值提示並聚焦既有列，不寫入', async () => {
+    const { renderGroup, add } = setup();
+    const focus = vi.fn(); const scrollIntoView = vi.fn();
+    vi.stubGlobal('document', { getElementById: () => ({ scrollIntoView, querySelector: () => ({ focus }) }) });
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('  rc　基礎  ');
+    enter(byLabel(renderGroup(), '搜尋或新增工項'));
+    expect(add).not.toHaveBeenCalled();
+    expect(renderGroup().some((element) => element.props.role === 'status')).toBe(true);
+    expect(focus).toHaveBeenCalledOnce(); expect(scrollIntoView).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+  it('組字事件與 keyCode 229 的 Enter 不新增', () => {
+    const { renderGroup, add } = setup();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('開挖');
+    const input = byLabel(renderGroup(), '搜尋或新增工項');
+    enter(input, { nativeEvent: { isComposing: true } }); enter(input, { keyCode: 229 });
+    input.props.onCompositionStart(); enter(input); input.props.onCompositionEnd();
+    expect(add).not.toHaveBeenCalled();
+  });
+  it('未送出文字關閉需確認，取消捨棄仍留在詳細頁', async () => {
+    const { render, renderGroup } = setup();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('未送出');
+    hooks.confirm.mockResolvedValue(false);
+    byLabel(render(), '關閉').props.onClick();
+    await Promise.resolve();
+    expect(hooks.confirm).toHaveBeenCalledWith('要捨棄修改嗎？');
+    expect(byLabel(render(), '土木').props.isOpen).toBe(true);
+  });
+  it('標題開啟改名，儲存回詳細頁', async () => {
+    const { render, props } = setup();
+    byLabel(render(), '改名：土木').props.onClick();
+    byLabel(render(), '名稱').props.onChange('新工種');
+    render().find((element) => element.type === 'form')!.props.onSubmit({ preventDefault: vi.fn() });
+    await vi.waitFor(() => expect(props.onRename).toHaveBeenCalledWith('新工種'));
+    await Promise.resolve();
+    expect(byLabel(render(), '改名：土木')).toBeDefined();
+    expect(byLabel(render(), '土木').props.isOpen).toBe(true);
+  });
+  it('點既有工項編輯後儲存回詳細頁，仍在同一 Sheet', async () => {
+    const { render, renderGroup, props } = setup();
+    byLabel(renderGroup(), 'RC 基礎').props.onClick();
+    byLabel(render(), '工項').props.onChange('新工項');
+    render().find((element) => element.type === 'form')!.props.onSubmit({ preventDefault: vi.fn() });
+    await vi.waitFor(() => expect(props.groups[0].onSave).toHaveBeenCalledWith('新工項', 'a'));
+    await Promise.resolve();
+    expect(byLabel(render(), '改名：土木')).toBeDefined();
+    expect(byLabel(render(), '土木').props.isOpen).toBe(true);
+  });
+  it('新增失敗保留原輸入與詳細頁以供重試', async () => {
+    const { render, renderGroup, add } = setup();
+    add.mockResolvedValue(false);
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('開挖');
+    enter(byLabel(renderGroup(), '搜尋或新增工項'));
+    await vi.waitFor(() => expect(add).toHaveBeenCalledWith('開挖'));
+    await Promise.resolve();
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.value).toBe('開挖');
+    expect(byLabel(render(), '改名：土木')).toBeDefined();
+  });
+  it('未提供 onAdd 只搜尋；唯讀不顯示輸入框與可點標題', () => {
+    const { renderGroup } = setup({ groups: [{ key: 'itemName', label: '品名', items: [] }] });
+    expect(byLabel(renderGroup(), '搜尋品名')).toBeDefined();
+    const readOnly = setup({ isReadOnly: true });
+    expect(byLabel(readOnly.render(), '改名：土木')).toBeUndefined();
+    expect(byLabel(readOnly.renderGroup(), '搜尋或新增工項')).toBeUndefined();
+  });
+});

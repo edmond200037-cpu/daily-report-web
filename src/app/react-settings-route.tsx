@@ -8,7 +8,7 @@ function SettingsRoute() {
   useAppVersion();
   const route = appState.renderedRoute;
   if (route?.module === 'account') return <AccountRoute />;
-  if (route?.module === 'water-level') return <WaterPointsSettings />;
+  if (route?.module === 'water-level') return <WaterPointsSettings key={appState.accountActiveSiteId ?? 'local'} />;
   if (route?.module === 'daily') return <MasterSettings key={location.hash} />;
   if (route?.page === 'memory') return <MemoryReview />;
   if (route?.page === 'data') return <BackupSettings />;
