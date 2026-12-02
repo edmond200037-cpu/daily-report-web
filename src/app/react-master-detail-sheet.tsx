@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -101,12 +101,15 @@ export interface MasterDetailSheetProps {
   deleteLabel?: string;
   onRename?: (value: string) => ActionResult;
   onDelete?: () => ActionResult;
+  autoOpen?: boolean;
+  finalFocusRef?: RefObject<HTMLElement | null>;
+  onClose?: () => void;
   /** Open directly at a search hit, or call open() to show detail. Mount per parent key. */
   trigger: (open: (target?: MasterEditTarget) => void) => ReactNode;
 }
 
 /** UI state is local. Callbacks alone commit changes; false keeps the editor open. */
-export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabel = '名稱', deleteLabel = '刪除此項目', onRename, onDelete, trigger }: MasterDetailSheetProps) {
+export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabel = '名稱', deleteLabel = '刪除此項目', onRename, onDelete, autoOpen = false, finalFocusRef, onClose, trigger }: MasterDetailSheetProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [page, setPage] = useState<MasterEditTarget | null>(null);
   const [queries, setQueries] = useState<Record<string, string>>({});
@@ -118,6 +121,7 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
   // Synchronous guards also cover repeated clicks before React has rendered.
   const acting = useRef(false);
   const composing = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
   const group = page?.kind === 'child' ? groups.find((row) => row.key === page.groupKey) : undefined;
   const canEdit = !!page && !isReadOnly && (page.kind === 'rename' ? !!onRename : !!group?.onSave);
   const isChanged = !!page && value !== initialValue;
@@ -143,6 +147,14 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
     setIsOpen(true);
     if (target) edit(target);
   };
+  useEffect(() => {
+    if (autoOpen && !isReadOnly) open();
+  }, [autoOpen, isReadOnly]);
+  useEffect(() => {
+    if (!isOpen || !autoOpen || isReadOnly) return;
+    const frame = requestAnimationFrame(() => content.current?.querySelector<HTMLInputElement>('section input')?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen, autoOpen, isReadOnly]);
   const leave = async (close: boolean) => {
     if (acting.current) return;
     acting.current = true;
@@ -150,7 +162,7 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
       if ((isChanged || (close && hasPendingInput)) && !await confirmAction('要捨棄修改嗎？')) return;
       setPage(null);
       setError('');
-      if (close) { setQueries({}); setIsOpen(false); }
+      if (close) { setQueries({}); setIsOpen(false); onClose?.(); }
     } finally { acting.current = false; }
   };
   const add = async (row: MasterDetailGroup, text: string): Promise<boolean> => {
@@ -171,7 +183,7 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
       if (await action() === false) return;
       if (page?.kind === 'child') setQueries((current) => ({ ...current, [page.groupKey]: '' }));
       setPage(null);
-      if (close) setIsOpen(false);
+      if (close) { setIsOpen(false); onClose?.(); }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '操作失敗，請重試。');
     } finally { acting.current = false; setIsBusy(false); }
@@ -183,9 +195,9 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
   };
   return <>
     {trigger(open)}
-    <BottomSheet label={parent.name} isOpen={isOpen} height="tall" purpose="form" padding={4} onOpenChange={(next) => { if (!next) void leave(true); }}>
+    <BottomSheet label={parent.name} isOpen={isOpen} finalFocusRef={finalFocusRef} height="tall" purpose="form" padding={4} onOpenChange={(next) => { if (!next) void leave(true); }}>
       <VStack gap={4} data-master-sheet-frame style={{ height: '100%', minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
-      <VStack gap={4} data-master-sheet-content style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto', overflowWrap: 'anywhere' }}>
+      <VStack ref={content} gap={4} data-master-sheet-content style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto', overflowWrap: 'anywhere' }}>
         {page && !isReadOnly ? <>
           <Button label="返回" size="lg" width="fit-content" variant="ghost" isDisabled={isBusy} onClick={() => { void leave(false); }} />
           <Heading level={2}>{page.kind === 'rename' ? '改名' : `編輯${group?.label ?? ''}`}</Heading>

@@ -3,7 +3,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { MasterAddPopup, MasterDetailSheet, type MasterDetailSheetProps } from '../../src/app/react-master-detail-sheet';
 
 // Shallow hook driver: tests transitions without mounting the application/runtime.
-const hooks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, confirm: vi.fn(async () => true) }));
+const hooks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as Array<() => unknown>, confirm: vi.fn(async () => true) }));
 vi.mock('react', async (original) => ({
   ...await original<typeof import('react')>(),
   useState: (initial: unknown) => {
@@ -18,6 +18,7 @@ vi.mock('react', async (original) => ({
     return hooks.slots[index];
   },
   useId: () => 'group',
+  useEffect: (effect: () => unknown) => { hooks.effects.push(effect); },
 }));
 vi.mock('../../src/app/react-confirm', () => ({ confirmAction: hooks.confirm }));
 vi.mock('../../src/app/sync-runtime', () => ({ isReadOnlySite: () => false }));
@@ -33,7 +34,7 @@ function elements(node: ReactNode): Element[] {
 }
 function driver(render: () => ReactNode) {
   const slots: unknown[] = [];
-  return () => { hooks.slots = slots; hooks.cursor = 0; return elements(render()); };
+  return () => { hooks.slots = slots; hooks.cursor = 0; hooks.effects = []; return elements(render()); };
 }
 const byLabel = (tree: Element[], label: string) => tree.find((element) => element.props.label === label)!;
 const groupElement = (tree: Element[]) => tree.find((element) => typeof element.type === 'function' && element.type.name === 'MasterGroup')!;
@@ -42,6 +43,32 @@ const enter = (input: Element, extra = {}) => input.props.onKeyDown({ key: 'Ente
 beforeEach(() => { hooks.confirm.mockClear(); hooks.confirm.mockResolvedValue(true); });
 
 describe('詳細 Sheet 搜尋新增與導覽', () => {
+  it('外部開啟進詳細頁並聚焦首群組，關閉通知主頁且提供搜尋回焦目標', async () => {
+    const focus = vi.fn(); const onClose = vi.fn(); const finalFocusRef = { current: {} as HTMLElement };
+    const props: MasterDetailSheetProps = { parent: { id: 'new', name: '新工種' }, groups: [{ key: 'tasks', label: '工項', items: [] }],
+      autoOpen: true, finalFocusRef, onClose, trigger: () => null };
+    const render = driver(() => MasterDetailSheet(props));
+    expect(byLabel(render(), '新工種').props.isOpen).toBe(false);
+    hooks.effects[0]();
+    const tree = render();
+    expect(byLabel(tree, '新工種').props.isOpen).toBe(true);
+    expect(groupElement(tree)).toBeDefined();
+    const content = tree.find((element) => element.props['data-master-sheet-content'] !== undefined)!;
+    const querySelector = vi.fn(() => ({ focus })); content.props.ref.current = { querySelector };
+    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { callback(); return 1; });
+    hooks.effects[1]();
+    expect(querySelector).toHaveBeenCalledWith('section input'); expect(focus).toHaveBeenCalledOnce();
+    expect(byLabel(tree, '新工種').props.finalFocusRef).toBe(finalFocusRef);
+    byLabel(tree, '關閉').props.onClick(); await Promise.resolve();
+    expect(byLabel(render(), '新工種').props.isOpen).toBe(false); expect(onClose).toHaveBeenCalledOnce();
+    props.autoOpen = false;
+    render(); hooks.effects[0](); expect(byLabel(render(), '新工種').props.isOpen).toBe(false);
+    vi.unstubAllGlobals();
+  });
+  it('外部開啟不繞過唯讀限制', () => {
+    const render = driver(() => MasterDetailSheet({ parent: { id: 't', name: '唯讀' }, groups: [], autoOpen: true, isReadOnly: true, trigger: () => null }));
+    render(); hooks.effects[0](); expect(byLabel(render(), '唯讀').props.isOpen).toBe(false);
+  });
   function setup(overrides: Partial<MasterDetailSheetProps> = {}) {
     let open!: (target?: { kind: 'rename' }) => void;
     const add = vi.fn(async () => true);

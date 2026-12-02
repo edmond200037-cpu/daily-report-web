@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 
 describe('主頁搜尋兼新增父項', () => {
-  it.each(['trade-tasks', 'materials'] as const)('%s 連續按鈕新增、清空、保留焦點且不開 Sheet', async (section) => {
+  it.each(['trade-tasks', 'materials'] as const)('%s 新增清空搜尋並要求開啟新父項 Sheet，關閉後清除開啟狀態', async (section) => {
     const { render, input, focus } = setup(section);
     const label = section === 'trade-tasks' ? '工種' : '材料類型';
     const save = section === 'trade-tasks' ? hooks.trade : hooks.material;
@@ -63,11 +63,16 @@ describe('主頁搜尋兼新增父項', () => {
       button.props.onClick(); button.props.onClick();
       await vi.waitFor(() => expect(input().props.value).toBe(''));
       expect(preventDefault).toHaveBeenCalledOnce();
-      expect(render().some((element) => element.props.isOpen)).toBe(false);
+      const detailList = render().find((element) => element.props.openParentId !== undefined)!;
+      expect(detailList.props.openParentId).toBe('new');
+      expect(detailList.props.query).toBe('');
+      expect(detailList.props.finalFocusRef.current).toEqual({ focus });
+      detailList.props.onParentClose();
+      expect(render().find((element) => element.props.onParentClose)!.props.openParentId).toBe(null);
     }
-    expect(save).toHaveBeenCalledTimes(2); expect(focus).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledTimes(2); expect(focus).not.toHaveBeenCalled();
     expect(save).toHaveBeenLastCalledWith(...(section === 'trade-tasks' ? ['新項二', 'trade'] : ['新項二']));
-    expect(requestAnimationFrame).toHaveBeenCalledTimes(2);
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
   });
   it('只排除同名父項，子項命中不阻止新增，空白不送出', () => {
     const { render, input } = setup();
@@ -107,8 +112,10 @@ describe('主頁搜尋兼新增父項', () => {
     hooks.material.mockResolvedValue(false); input().props.onChange('失敗材料'); enter(input());
     await vi.waitFor(() => expect(hooks.material).toHaveBeenCalledOnce());
     expect(input().props.value).toBe('失敗材料');
+    expect(render().find((element) => element.props.onParentClose)!.props.openParentId).toBe(null);
     hooks.material.mockRejectedValue(new Error('儲存暫停')); enter(input());
     await vi.waitFor(() => expect(render().some((element) => element.props.role === 'alert')).toBe(true));
     expect(input().props.value).toBe('失敗材料');
+    expect(render().find((element) => element.props.onParentClose)!.props.openParentId).toBe(null);
   });
 });

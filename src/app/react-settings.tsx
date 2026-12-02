@@ -66,7 +66,9 @@ export function MasterSettings() {
   const [isSearchActive, setIsSearchActive] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [addError, setAddError] = useState('');
+  const [openParentId, setOpenParentId] = useState<string | null>(null);
   const searchForm = useRef<HTMLFormElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const acting = useRef(false);
   const composing = useRef(false);
   const section = settingsState.activeSection;
@@ -79,17 +81,13 @@ export function MasterSettings() {
   const canAddParent = isSearchActive && isNewParent && !isReadOnlySite();
   const addParent = async () => {
     if (acting.current || composing.current || !isNewParent || isReadOnlySite()) return;
+    searchInput.current = searchForm.current?.querySelector('input') ?? null;
     acting.current = true; setIsAdding(true); setAddError('');
     try {
       if (!await (section === 'trade-tasks' ? saveTradeSettings(query, 'trade') : saveMaterialTypeSettings(query))) return;
       setQuery('');
-      searchForm.current?.querySelector('input')?.focus();
       const added = (section === 'trade-tasks' ? appState.settingsTrades : appState.materialTypes).find((row) => normalizeSearch(row.name) === keyword);
-      if (added) requestAnimationFrame(() => {
-        const row = document.querySelector<HTMLElement>(`[data-master-parent-id="${CSS.escape(added.id)}"]`);
-        row?.scrollIntoView({ block: 'nearest' });
-        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) row?.animate([{ backgroundColor: 'var(--color-background-muted)' }, { backgroundColor: 'transparent' }], { duration: 1200 });
-      });
+      if (added) setOpenParentId(added.id);
     } catch (cause) { setAddError(cause instanceof Error ? cause.message : '儲存失敗，請重試。'); }
     finally { acting.current = false; setIsAdding(false); }
   };
@@ -117,7 +115,7 @@ export function MasterSettings() {
       </VStack>
       {addError && <Text role="alert">{addError}</Text>}
     </form> : <TextInput label={`搜尋${title}`} size="lg" type="search" value={query} onChange={setQuery} />}
-    {section === 'trade-tasks' ? <TradeSettings query={query} /> : section === 'materials' ? <MaterialsSettings query={query} /> : <>
+    {section === 'trade-tasks' ? <TradeSettings query={query} openParentId={openParentId} finalFocusRef={searchInput} onParentClose={() => setOpenParentId(null)} /> : section === 'materials' ? <MaterialsSettings query={query} openParentId={openParentId} finalFocusRef={searchInput} onParentClose={() => setOpenParentId(null)} /> : <>
       <Button label={`新增${title}`} size="lg" data-settings-action="add" />
       {settingsState.adding && <NameForm label={label} />}
       <ManagedRows rows={rows.filter((row) => row.name.includes(query))} kind={section} label={label} />
