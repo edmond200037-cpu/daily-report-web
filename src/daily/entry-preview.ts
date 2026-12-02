@@ -1,6 +1,6 @@
 import type { DailyReportV3, MaterialEntry, WorkItem } from '../domain/daily';
 import { formatDailyReport } from './daily-formatter';
-import { contactTaskParts, plannedContactPrefix, type ContactEditorDraft } from './entry-workflow';
+import { appendContactTask, applyContactPlannedDate, type ContactEditorDraft } from './entry-workflow';
 import { splitWorkInput } from './input-workflow';
 
 function emptyPreview(report: DailyReportV3): DailyReportV3 {
@@ -40,26 +40,10 @@ export function previewMaterialEntry(report: DailyReportV3, entry: MaterialEntry
 }
 
 export function previewContactEntry(report: DailyReportV3, editor: ContactEditorDraft): string {
-  const value = editor.value;
-  const items = value.items.map((item) => ({ ...item }));
-  const pending = editor.taskQuery.trim();
-  const prefix = editor.plannedDate ? plannedContactPrefix(editor.plannedDate) : '';
-  if (pending) {
-    const detail = editor.taskDetails?.trim();
-    items.push({
-      id: 'preview-contact-task', content: prefix + pending + (detail ? `（數量／規格：${detail}）` : ''),
-      sortOrder: items.length, createdAt: '', updatedAt: '',
-    });
-  }
-  // Match save-contact's explicit date replacement, retaining untouched per-task dates.
-  if (editor.plannedDate || editor.plannedDateChanged) {
-    for (const item of items) {
-      if (!item.content.trim()) continue;
-      const parts = contactTaskParts(item.content, report.date);
-      if (editor.plannedDateChanged || !parts.date) item.content = prefix + parts.text;
-    }
-  }
-  const output = formatDailyReport({ ...emptyPreview(report), contacts: [{ ...value, items }] });
+  const draft = structuredClone(editor);
+  appendContactTask(draft);
+  applyContactPlannedDate(draft);
+  const output = formatDailyReport({ ...emptyPreview(report), contacts: [draft.value] });
   // A single contact has exactly one block heading and starts with the first list marker.
   return output.replace(/^-----------\n聯絡事項：\n1\./, '');
 }
