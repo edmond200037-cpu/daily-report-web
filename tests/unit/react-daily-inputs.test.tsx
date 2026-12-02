@@ -54,7 +54,7 @@ describe('React 日報輸入區', () => {
       expect(addBarMarkup()).toContain(`data-daily-action="${action}"`);
   });
 
-  it('三個編輯面板顯示單筆輸出，預覽在建議輸入區上方與刪除之前', () => {
+  it('三個編輯面板在欄位之後、刪除之前顯示單筆輸出，特殊事項不加預覽', () => {
     const trade = editors();
     const html = renderToStaticMarkup(<DailyInputs />);
     expect(html.match(/aria-label="輸出預覽"/g)).toHaveLength(3);
@@ -64,10 +64,10 @@ describe('React 日報輸入區', () => {
       previewContactEntry(appState.daily.report, appState.contactEditor!),
     ]) expect(html).toContain(output);
     const panels = html.split(/aria-label="(?:施工紀錄|進料|聯絡事項)面板"/).slice(1);
-    expect(panels[0].indexOf('data-daily-field="workerCount"')).toBeLessThan(panels[0].indexOf('aria-label="輸出預覽"'));
-    expect(panels[0].indexOf('aria-label="輸出預覽"')).toBeLessThan(panels[0].indexOf('搜尋或輸入下一個工項'));
-    expect(panels[1].indexOf('aria-label="輸出預覽"')).toBeLessThan(panels[1].indexOf('材料類型'));
-    expect(panels[2].indexOf('aria-label="輸出預覽"')).toBeLessThan(panels[2].indexOf('聯絡廠商'));
+    expect(panels[0].indexOf('aria-label="輸出預覽"')).toBeGreaterThan(panels[0].indexOf('data-daily-field="workerCount"'));
+    expect(panels[0].indexOf('aria-label="輸出預覽"')).toBeGreaterThan(panels[0].indexOf('搜尋或輸入下一個工項'));
+    expect(panels[1].indexOf('aria-label="輸出預覽"')).toBeGreaterThan(panels[1].indexOf('材料類型'));
+    expect(panels[2].indexOf('aria-label="輸出預覽"')).toBeGreaterThan(panels[2].indexOf('聯絡廠商'));
     for (const [index, name] of ['施工紀錄', '進料', '聯絡事項'].entries()) {
       expect(panels[index].indexOf('輸出預覽')).toBeLessThan(panels[index].indexOf(`刪除${name}`));
     }
