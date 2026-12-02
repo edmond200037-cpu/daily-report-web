@@ -22,11 +22,11 @@ const render = (query = '') => {
 describe('工種頁與共用 Sheet API 契約', () => {
   it('編輯及新增子項使用穩定父項識別，刪除傳入原值', async () => {
     const sheet = render();
-    expect(sheet.groups.map(({ key, addLabel }) => [key, addLabel])).toEqual([['tasks', '＋新增工項'], ['vendors', '＋新增廠商']]);
+    expect(sheet.groups.map(({ key, onAdd }) => [key, typeof onAdd])).toEqual([['tasks', 'function'], ['vendors', 'function']]);
     for (const [index, kind, id, name] of [[0, 'tasks', 'task', '綁紮'], [1, 'vendors', 'vendor', '甲公司']] as const) {
       await sheet.groups[index].onSave!('新值', id);
       expect(calls.save).toHaveBeenLastCalledWith('新值', kind, id, 'trade');
-      await sheet.groups[index].onSave!('新增值');
+      await sheet.groups[index].onAdd!('新增值');
       expect(calls.save).toHaveBeenLastCalledWith('新增值', kind, undefined, 'trade');
       await sheet.groups[index].onDelete!(id);
       expect(calls.deleteChild).toHaveBeenLastCalledWith(kind, id, name);

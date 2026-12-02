@@ -9,7 +9,7 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { appState } from './state';
 import { AddNameSheet, MasterDetailSheet } from './react-master-detail-sheet';
 import { searchMasterItems } from '../settings/master-search';
-import { deleteMaterialTypeWithConfirm, rejectMaterialItemWithConfirm, saveMaterialMemoryItem, saveMaterialTypeSettings } from '../settings/settings-actions';
+import { addMaterialMemoryItemSettings, deleteMaterialTypeWithConfirm, rejectMaterialItemWithConfirm, saveMaterialMemoryItem, saveMaterialTypeSettings } from '../settings/settings-actions';
 
 const materialFields = [['itemName', '品名'], ['specification', '規格'], ['supplier', '供應商'], ['unit', '單位']] as const;
 const searchGroups = materialFields.map(([key, label]) => ({
@@ -37,7 +37,7 @@ export function MaterialsSettings({ query }: { query: string }) {
     {!isReadOnly && <AddNameSheet label="新增材料類型" fieldLabel="材料類型名稱" onSave={saveMaterialTypeSettings} />}
     <List hasDividers density="spacious" reorderable={!hasQuery && !isReadOnly ? reorderable : undefined}>
       {rows.map((row) => <MasterDetailSheet key={`${row.parentId}:${row.groupKey ?? 'parent'}:${row.childId ?? ''}`} parent={row.parent} isReadOnly={isReadOnly} nameLabel="材料類型名稱" deleteLabel="刪除類型"
-        groups={searchGroups.map((group) => ({ key: group.key, label: group.label, items: group.items(row.parent), onSave: (value, childId) => childId ? saveMaterialMemoryItem(childId, value) : Promise.resolve(false), onDelete: rejectMaterialItemWithConfirm }))}
+        groups={searchGroups.map((group) => ({ key: group.key, label: group.label, items: group.items(row.parent), onAdd: (value) => addMaterialMemoryItemSettings(row.parentId, group.key, value), onSave: (value, childId) => childId ? saveMaterialMemoryItem(childId, value) : Promise.resolve(false), onDelete: rejectMaterialItemWithConfirm }))}
         onRename={(name) => saveMaterialTypeSettings(name, row.parentId)} onDelete={() => deleteMaterialTypeWithConfirm(row.parentId)}
         trigger={(open) => <ListItem itemKey={!hasQuery && !isReadOnly ? row.parentId : undefined}
           label={row.kind === 'child' ? `${row.value} · ${row.parentName} · ${row.field}` : row.parentName}

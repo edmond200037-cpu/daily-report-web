@@ -10,7 +10,7 @@ import { deleteTradeChildWithConfirm, deleteTradeWithConfirm, saveTradeSettings 
 export function TradeSettings({ query }: { query: string }) {
   const isReadOnly = isReadOnlySite();
   const groups = ([['tasks', '工項', appState.settingsAllTasks], ['vendors', '廠商', appState.settingsAllVendors]] as const).map(([key, label, rows]) => ({
-    key, label, fieldLabel: `${label}名稱`, addLabel: `＋新增${label}`,
+    key, label, fieldLabel: `${label}名稱`,
     items: (parent: { id: string }) => rows.filter((row) => row.tradeTypeId === parent.id).map((row) => ({ id: row.id, value: row.name })),
   }));
   const results = searchMasterItems(appState.settingsTrades, groups, query);
@@ -20,6 +20,7 @@ export function TradeSettings({ query }: { query: string }) {
       const trade = result.parent;
       const detailGroups = groups.map((group) => ({
         ...group, items: group.items(trade),
+        onAdd: (name: string) => saveTradeSettings(name, group.key, undefined, trade.id),
         onSave: (name: string, childId?: string) => saveTradeSettings(name, group.key, childId, trade.id),
         onDelete: (childId: string) => deleteTradeChildWithConfirm(group.key, childId, group.items(trade).find((child) => child.id === childId)?.value ?? ''),
       }));

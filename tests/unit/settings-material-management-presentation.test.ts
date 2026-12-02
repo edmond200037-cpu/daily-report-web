@@ -45,10 +45,11 @@ describe('材料設定主檔詳細 Sheet 版面契約', () => {
     expect(render('', true)).not.toContain('新增材料類型');
     expect(render('甲公司', true)).toContain('甲公司 · 混凝土 · 供應商');
   });
-  it('搜尋直達子項編輯，子項不提供新增，刪除與儲存使用共用 API', () => {
+  it('搜尋直達子項編輯，四欄提供新增，刪除與儲存使用共用 API', () => {
     expect(source).toContain("{ kind: 'child', groupKey: row.groupKey, childId: row.childId }");
     expect(source).toContain('saveMaterialMemoryItem(childId, value)');
     expect(source).toContain('onDelete: rejectMaterialItemWithConfirm');
+    expect(source).toContain('onAdd: (value) => addMaterialMemoryItemSettings(row.parentId, group.key, value)');
     expect(source).toContain('saveMaterialTypeSettings(name, row.parentId)');
     expect(source).toContain('deleteMaterialTypeWithConfirm(row.parentId)');
     expect(source).toContain('deleteLabel="刪除類型"');

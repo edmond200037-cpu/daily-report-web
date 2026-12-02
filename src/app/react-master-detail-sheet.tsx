@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -8,7 +8,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { isReadOnlySite } from './sync-runtime';
 import { confirmAction } from './react-confirm';
-import { searchMasterItems } from '../settings/master-search';
+import { normalizeSearch } from './shell';
 
 type ActionResult = Promise<void | boolean>;
 export type MasterEditTarget = { kind: 'rename' } | { kind: 'child'; groupKey: string; childId?: string };
@@ -17,11 +17,59 @@ export interface MasterDetailGroup {
   label: string;
   fieldLabel?: string;
   items: readonly { id: string; value: string }[];
-  /** Omit to hide creation. Save receives undefined childId for a new value. */
-  addLabel?: string;
+  /** Omit for search only. Creation never navigates away from detail. */
+  onAdd?: (value: string) => Promise<boolean>;
   onSave?: (value: string, childId?: string) => ActionResult;
   /** The callback owns the existing confirmation text and deletion workflow. */
   onDelete?: (childId: string) => ActionResult;
+}
+
+function MasterGroup({ group, query, onQuery, isReadOnly, isBusy, onAdd, onEdit }: {
+  group: MasterDetailGroup; query: string; onQuery: (value: string) => void;
+  isReadOnly: boolean; isBusy: boolean;
+  onAdd: (value: string) => Promise<boolean>; onEdit: (childId: string) => void;
+}) {
+  const id = useId();
+  const form = useRef<HTMLFormElement>(null);
+  const composing = useRef(false);
+  const [existingId, setExistingId] = useState('');
+  const keyword = normalizeSearch(query);
+  const items = group.items.filter((child) => normalizeSearch(child.value).includes(keyword));
+  const submit = async () => {
+    if (isReadOnly || isBusy || composing.current || !keyword) return;
+    const existing = group.items.find((child) => normalizeSearch(child.value) === keyword);
+    if (existing) {
+      setExistingId(existing.id);
+      const row = document.getElementById(`${id}-${existing.id}`);
+      row?.scrollIntoView({ block: 'nearest' });
+      (row?.querySelector<HTMLElement>('button') ?? row)?.focus();
+      return;
+    }
+    if (group.onAdd && await onAdd(query)) {
+      onQuery('');
+      setExistingId('');
+      form.current?.querySelector('input')?.focus();
+    }
+  };
+  return <VStack gap={3} as="section" aria-label={group.label} style={{ minWidth: 0 }}>
+    <Heading level={3}>{group.label}</Heading>
+    {!isReadOnly && <form ref={form} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <TextInput label={`${group.onAdd ? '搜尋或新增' : '搜尋'}${group.label}`} size="lg" value={query}
+        onChange={(text) => { onQuery(text); setExistingId(''); }} isReadOnly={isBusy} autoComplete="off"
+        onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          void submit();
+        }} />
+    </form>}
+    {existingId && <Text role="status">已存在：{group.items.find((child) => child.id === existingId)?.value}</Text>}
+    <List hasDividers density="spacious">{items.map((child) => <ListItem key={child.id} id={`${id}-${child.id}`} tabIndex={-1}
+      isSelected={existingId === child.id} label={child.value}
+      onClick={!isReadOnly && group.onSave ? () => onEdit(child.id) : undefined} />)}</List>
+    {!items.length && <Text>{keyword ? '沒有符合的資料。' : '尚無資料。'}</Text>}
+  </VStack>;
 }
 export interface MasterDetailSheetProps {
   parent: { id: string; name: string };
@@ -39,7 +87,7 @@ export interface MasterDetailSheetProps {
 export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabel = '名稱', deleteLabel = '刪除此項目', onRename, onDelete, trigger }: MasterDetailSheetProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [page, setPage] = useState<MasterEditTarget | null>(null);
-  const [query, setQuery] = useState('');
+  const [queries, setQueries] = useState<Record<string, string>>({});
   const [value, setValue] = useState('');
   const [initialValue, setInitialValue] = useState('');
   const [isBusy, setIsBusy] = useState(false);
@@ -50,16 +98,13 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
   const group = page?.kind === 'child' ? groups.find((row) => row.key === page.groupKey) : undefined;
   const canEdit = !!page && !isReadOnly && (page.kind === 'rename' ? !!onRename : !!group?.onSave);
   const isChanged = !!page && value !== initialValue;
-  const count = groups.reduce((total, row) => total + row.items.length, 0);
-  const matches = searchMasterItems([parent], groups.map((row) => ({ key: row.key, label: row.label, items: () => row.items })), query);
-  const visibleIds = new Set(matches.filter((row) => row.kind === 'child').map((row) => `${row.groupKey}\0${row.childId}`));
-  const hasQuery = query.trim().length > 0;
+  const hasPendingInput = Object.values(queries).some((text) => text.length > 0);
 
   const edit = (target: MasterEditTarget) => {
     if (isReadOnly || acting.current) return;
     const selected = target.kind === 'child' ? groups.find((row) => row.key === target.groupKey) : undefined;
     const child = selected?.items.find((row) => target.kind === 'child' && row.id === target.childId);
-    if (target.kind === 'rename' ? !onRename : !selected?.onSave || (target.childId ? !child : !selected.addLabel)) return;
+    if (target.kind === 'rename' ? !onRename : !selected?.onSave || !child) return;
     const next = target.kind === 'rename' ? parent.name : child?.value ?? '';
     setValue(next);
     setInitialValue(next);
@@ -69,7 +114,7 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
   const open = (target?: MasterEditTarget) => {
     if (isOpen || acting.current) return;
     setPage(null);
-    setQuery('');
+    setQueries({});
     setError('');
     setIsOpen(true);
     if (target) edit(target);
@@ -78,11 +123,20 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
     if (acting.current) return;
     acting.current = true;
     try {
-      if (isChanged && !await confirmAction('要捨棄修改嗎？')) return;
+      if ((isChanged || (close && hasPendingInput)) && !await confirmAction('要捨棄修改嗎？')) return;
       setPage(null);
       setError('');
-      if (close) setIsOpen(false);
+      if (close) { setQueries({}); setIsOpen(false); }
     } finally { acting.current = false; }
+  };
+  const add = async (row: MasterDetailGroup, text: string): Promise<boolean> => {
+    if (isReadOnly || acting.current || !row.onAdd) return false;
+    acting.current = true;
+    setIsBusy(true);
+    setError('');
+    try { return await row.onAdd(text); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '新增失敗，請重試。'); return false; }
+    finally { acting.current = false; setIsBusy(false); }
   };
   const run = async (action: () => ActionResult, close = false) => {
     if (isReadOnly || acting.current) return;
@@ -108,7 +162,7 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
       <VStack gap={4} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
         {page && !isReadOnly ? <>
           <Button label="返回" size="lg" width="fit-content" variant="ghost" isDisabled={isBusy} onClick={() => { void leave(false); }} />
-          <Heading level={2}>{page.kind === 'rename' ? '改名' : page.childId ? `編輯${group?.label ?? ''}` : group?.addLabel ?? '新增'}</Heading>
+          <Heading level={2}>{page.kind === 'rename' ? '改名' : `編輯${group?.label ?? ''}`}</Heading>
           <form onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onSubmit={(event) => { event.preventDefault(); save(); }}>
             <VStack gap={3}>
               <TextInput label={page.kind === 'rename' ? nameLabel : group?.fieldLabel ?? group?.label ?? '內容'} size="lg" value={value} onChange={setValue} isRequired isDisabled={isBusy} onKeyDown={(event) => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }} />
@@ -119,18 +173,15 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
             </VStack>
           </form>
         </> : <>
-          {count > 8 && <TextInput label="篩選詳細內容" type="search" size="lg" value={query} onChange={setQuery} />}
-          <Heading level={2}>{parent.name}</Heading>
-          {!isReadOnly && onRename && <Button label="改名" size="lg" onClick={() => edit({ kind: 'rename' })} />}
-          {groups.map((row) => {
-            const items = row.items.filter((child) => !hasQuery || visibleIds.has(`${row.key}\0${child.id}`));
-            return <VStack key={row.key} gap={3} as="section" aria-label={row.label}>
-              <Heading level={3}>{row.label}</Heading>
-              <List hasDividers density="spacious">{items.map((child) => <ListItem key={child.id} label={child.value} onClick={!isReadOnly && row.onSave ? () => edit({ kind: 'child', groupKey: row.key, childId: child.id }) : undefined} />)}</List>
-              {!items.length && <Text>{hasQuery ? '沒有符合的資料。' : '尚無資料。'}</Text>}
-              {!isReadOnly && row.addLabel && row.onSave && <Button label={row.addLabel} size="lg" onClick={() => edit({ kind: 'child', groupKey: row.key })} />}
-            </VStack>;
-          })}
+          <Heading level={2}>{!isReadOnly && onRename
+            ? <Button label={`改名：${parent.name}`} size="lg" variant="ghost" isDisabled={isBusy}
+              style={{ fontSize: 'inherit', fontWeight: 'inherit', maxWidth: '100%', height: 'auto', minHeight: 'var(--size-element-lg)', whiteSpace: 'normal' }}
+              onClick={() => edit({ kind: 'rename' })}>{parent.name}</Button>
+            : parent.name}</Heading>
+          {groups.map((row) => <MasterGroup key={row.key} group={row} query={queries[row.key] ?? ''}
+            onQuery={(text) => setQueries((current) => ({ ...current, [row.key]: text }))}
+            isReadOnly={isReadOnly} isBusy={isBusy} onAdd={(text) => add(row, text)}
+            onEdit={(childId) => edit({ kind: 'child', groupKey: row.key, childId })} />)}
           {!isReadOnly && onDelete && <Button label={deleteLabel} size="lg" variant="destructive" isLoading={isBusy} onClick={() => { void run(onDelete, true); }} />}
         </>}
         {error && <Text role="alert">{error}</Text>}
