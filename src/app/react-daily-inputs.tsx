@@ -523,6 +523,9 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
           }
         />
       </Grid>
+      {/* query is local to this editor: preview updates keep Typeahead's key,
+          focus and IME engine, without notifying the page or saving anything. */}
+      <EntryPreview text={previewTradeEntry(appState.daily.report, trade.id, query)} />
       <Typeahead
         key={epoch}
         ref={composerInput}
@@ -570,9 +573,6 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
           已連接 {appState.daily.linkedMaterialEntries(trade.id).length} 筆進料
         </Text>
       )}
-      {/* query is local to this editor: preview updates keep Typeahead's key,
-          focus and IME engine, without notifying the page or saving anything. */}
-      <EntryPreview text={previewTradeEntry(appState.daily.report, trade.id, query)} />
     </VStack>
   );
 }
@@ -1125,10 +1125,10 @@ export function DailyInputs() {
           <Button label="取消進料輸入" size="lg" clickAction={cancelMaterial} />
         </Grid>}>
         {appState.materialEditor && <VStack gap={4}>
-          <MaterialEditor key={appState.materialEditor.id} connection={materialConnection(appState.materialEditor.value)} />
           <EntryPreview text={previewMaterialEntry(report, appState.materialEditor.value)}
             emptyMessage={appState.materialEditor.value.entryType === 'independent' && !appState.materialEditor.value.connectedTradeSectionId
               ? '獨立進料尚未連接工種，不會輸出到日報。' : undefined} />
+          <MaterialEditor key={appState.materialEditor.id} connection={materialConnection(appState.materialEditor.value)} />
           {appState.materialEditor.originalId && <Button label="刪除進料" size="lg" variant="destructive" isDisabled={locked()} onClick={() => {
             const id = appState.materialEditor?.originalId;
             if (id) { appState.materialEditor = null; void remove('material', id); }
@@ -1142,8 +1142,8 @@ export function DailyInputs() {
           <Button label="取消聯絡輸入" size="lg" clickAction={cancelContact} />
         </Grid>}>
         {appState.contactEditor && <VStack gap={4}>
-          <ContactEditor key={appState.contactEditor.id} />
           <EntryPreview text={previewContactEntry(report, appState.contactEditor)} />
+          <ContactEditor key={appState.contactEditor.id} />
           {appState.contactEditor.originalId && <Button label="刪除聯絡事項" size="lg" variant="destructive" isDisabled={locked()} onClick={() => {
             const id = appState.contactEditor?.originalId;
             if (id) { appState.contactEditor = null; persistEntryDraft(); void remove('contact', id); }
