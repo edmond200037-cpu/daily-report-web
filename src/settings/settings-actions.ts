@@ -1,5 +1,5 @@
 import { confirmAction } from '../app/react-confirm';
-import { listMemories, deleteMemory, saveMemory, saveLocationMemory, saveTemplate, loadDailyDraft, createMaterialType, renameMaterialType, updateMaterialMemoryItem, rejectMaterialMemoryItem } from '../data/daily-repository';
+import { listMemories, deleteMemory, deleteMaterialType, saveMemory, saveLocationMemory, saveTemplate, loadDailyDraft, createMaterialType, renameMaterialType, updateMaterialMemoryItem, rejectMaterialMemoryItem } from '../data/daily-repository';
 import { persistActiveMemoryPartition } from '../data/memory-partition';
 import { renderApp } from '../main';
 import { appState, settingsState } from '../app/state';
@@ -34,3 +34,9 @@ export async function saveMaterialTypeSettings(name: string, id?: string): Promi
   values.set('name', name);
   return await saveSettingsForm(values, id ? 'edit' : 'add', { activeSection: 'materials', editingKind: null, editingId: id ?? null, selectedTradeTypeId: null });
 }
+
+/** Moved verbatim from the application.ts 'delete' delegate (tasks/vendors). */
+export async function deleteTradeChildWithConfirm(kind: 'tasks' | 'vendors', id: string, name: string): Promise<boolean> { if (!await confirmAction(`確定刪除「${name}」？\n\n此操作將影響設定記憶與目前草稿中的相關內容；既有日報快照與已複製文字不受影響。`)) return false; const savedDraft = await deleteMemory(kind, id); if (savedDraft) appState.daily.mergeRemote(savedDraft); settingsState.editingId = null; settingsState.editingKind = null; await renderApp(); return true; }
+
+/** Moved verbatim from the application.ts 'delete-material-type' delegate. */
+export async function deleteMaterialTypeWithConfirm(id: string): Promise<boolean> { const current = appState.materialTypes.find((row) => row.id === id); const entries = appState.daily.report.standaloneMaterialEntries.filter((entry) => entry.materialTypeId === id); const normal = entries.filter((entry) => entry.entryType !== 'independent').length; const independent = entries.length - normal; const linked = entries.filter((entry) => entry.entryType === 'independent' && entry.connectedTradeSectionId).length; if (!await confirmAction(`刪除材料類型「${current?.name ?? ''}」？\n\n普通進料 ${normal} 筆\n獨立進料 ${independent} 筆${linked ? `（已連接 ${linked} 筆）` : ''}\n共計刪除 ${entries.length} 筆進料及相關搜尋記憶。\n\n此操作無法復原。`)) return false; let succeeded = true; try { appState.daily.report = await deleteMaterialType(appState.daily.report, id); } catch (error) { alert(error instanceof Error ? error.message : '刪除材料類型失敗。'); succeeded = false; } await renderApp(); return succeeded; }
