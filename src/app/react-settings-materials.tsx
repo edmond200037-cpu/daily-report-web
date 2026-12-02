@@ -7,7 +7,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { Text } from '@astryxdesign/core/Text';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { appState } from './state';
-import { AddNameSheet, MasterDetailSheet } from './react-master-detail-sheet';
+import { MasterDetailSheet } from './react-master-detail-sheet';
 import { searchMasterItems } from '../settings/master-search';
 import { addMaterialMemoryItemSettings, deleteMaterialTypeWithConfirm, rejectMaterialItemWithConfirm, saveMaterialMemoryItem, saveMaterialTypeSettings } from '../settings/settings-actions';
 
@@ -34,12 +34,11 @@ export function MaterialsSettings({ query }: { query: string }) {
   });
   return <VStack gap={4}>
     {error && <Text role="alert">{error}</Text>}
-    {!isReadOnly && <AddNameSheet label="新增材料類型" fieldLabel="材料類型名稱" onSave={saveMaterialTypeSettings} />}
     <List hasDividers density="spacious" reorderable={!hasQuery && !isReadOnly ? reorderable : undefined}>
       {rows.map((row) => <MasterDetailSheet key={`${row.parentId}:${row.groupKey ?? 'parent'}:${row.childId ?? ''}`} parent={row.parent} isReadOnly={isReadOnly} nameLabel="材料類型名稱" deleteLabel="刪除類型"
         groups={searchGroups.map((group) => ({ key: group.key, label: group.label, items: group.items(row.parent), onAdd: (value) => addMaterialMemoryItemSettings(row.parentId, group.key, value), onSave: (value, childId) => childId ? saveMaterialMemoryItem(childId, value) : Promise.resolve(false), onDelete: rejectMaterialItemWithConfirm }))}
         onRename={(name) => saveMaterialTypeSettings(name, row.parentId)} onDelete={() => deleteMaterialTypeWithConfirm(row.parentId)}
-        trigger={(open) => <ListItem itemKey={!hasQuery && !isReadOnly ? row.parentId : undefined}
+        trigger={(open) => <ListItem data-master-parent-id={row.kind === 'parent' ? row.parentId : undefined} itemKey={!hasQuery && !isReadOnly ? row.parentId : undefined}
           label={row.kind === 'child' ? `${row.value} · ${row.parentName} · ${row.field}` : row.parentName}
           description={row.kind === 'parent' ? searchGroups.map((group) => { const count = group.items(row.parent).length; return count ? `${group.label} ${count}` : ''; }).filter(Boolean).join(' · ') : undefined}
           onClick={() => open(row.kind === 'child' ? { kind: 'child', groupKey: row.groupKey, childId: row.childId } : undefined)} />}

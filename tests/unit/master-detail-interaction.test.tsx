@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
-import { MasterDetailSheet, type MasterDetailSheetProps } from '../../src/app/react-master-detail-sheet';
+import { MasterAddPopup, MasterDetailSheet, type MasterDetailSheetProps } from '../../src/app/react-master-detail-sheet';
 
 // Shallow hook driver: tests transitions without mounting the application/runtime.
 const hooks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, confirm: vi.fn(async () => true) }));
@@ -28,6 +28,7 @@ function elements(node: ReactNode): Element[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!isValidElement(node)) return [];
   const element = node as Element;
+  if (element.type === MasterAddPopup) return elements(MasterAddPopup(element.props as Parameters<typeof MasterAddPopup>[0]));
   return [element, ...elements(element.props.children)];
 }
 function driver(render: () => ReactNode) {
@@ -51,9 +52,9 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     };
     const render = driver(() => MasterDetailSheet(props));
     render(); open();
-    let current = groupElement(render());
-    const drawGroup = driver(() => (current.type as (props: any) => ReactNode)(current.props));
-    const renderGroup = () => { current = groupElement(render()); return drawGroup(); };
+    let current: Element[] = [];
+    const draws = props.groups.map((_, index) => driver(() => (current[index].type as (props: any) => ReactNode)(current[index].props)));
+    const renderGroup = (index = 0) => { current = render().filter((element) => typeof element.type === 'function' && element.type.name === 'MasterGroup'); return draws[index](); };
     return { render, renderGroup, props, add };
   }
   it('連續新增只清空輸入框，Sheet 與詳細頁不變，焦點留在輸入框', async () => {
@@ -114,6 +115,7 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
   });
   it('點既有工項編輯後儲存回詳細頁，仍在同一 Sheet', async () => {
     const { render, renderGroup, props } = setup();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('RC');
     byLabel(renderGroup(), 'RC 基礎').props.onClick();
     byLabel(render(), '工項').props.onChange('新工項');
     render().find((element) => element.type === 'form')!.props.onSubmit({ preventDefault: vi.fn() });
@@ -121,6 +123,114 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     await Promise.resolve();
     expect(byLabel(render(), '改名：土木')).toBeDefined();
     expect(byLabel(render(), '土木').props.isOpen).toBe(true);
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.value).toBe('');
+  });
+  it('懸浮按鈕與 Enter 共用新增路徑，重複點擊只新增一次並保留詳細頁', async () => {
+    const { render, renderGroup, add } = setup();
+    const focus = vi.fn();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
+    const form = renderGroup().find((element) => element.type === 'form')!;
+    form.props.ref.current = { querySelector: () => ({ focus }) };
+    const button = byLabel(renderGroup(), '新增「梁筋」到工項');
+    const preventDefault = vi.fn(); button.props.onPointerDown({ preventDefault });
+    button.props.onClick(); button.props.onClick();
+    await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
+    await Promise.resolve();
+    expect(preventDefault).toHaveBeenCalledOnce(); expect(focus).toHaveBeenCalledOnce();
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.value).toBe('');
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeUndefined();
+    expect(byLabel(render(), '土木').props.isOpen).toBe(true);
+    expect(byLabel(render(), '改名：土木')).toBeDefined();
+  });
+  it('新增浮層位於輸入框後方且共用定位容器，不建立底部新增列', () => {
+    const { render, renderGroup } = setup();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
+    const tree = renderGroup();
+    const container = tree.find((element) => element.props['data-master-input-container'] !== undefined)!;
+    const children = container.props.children.filter(isValidElement) as Element[];
+    expect(children[0].props.label).toBe('搜尋或新增工項');
+    const popup = elements(children[1]).find((element) => element.props['data-master-add-popup'] !== undefined)!;
+    expect(popup.props['data-master-add-popup']).toBe(true);
+    expect(container.props.style.position).toBe('relative');
+    expect(popup.props.style).toMatchObject({ position: 'absolute', insetBlockStart: '100%', insetInline: 0 });
+    expect(elements(children[1]).some((element) => element.props.label === '新增「梁筋」到工項')).toBe(true);
+    expect(byLabel(elements(children[1]), '新增「梁筋」到工項').props.variant).toBe('secondary');
+    expect([...render(), ...tree].some((element) => element.props['data-master-add-bar'] !== undefined)).toBe(false);
+  });
+  it('詳細頁刪除與關閉位於獨立底部區，群組只在可捲動內容內', () => {
+    const { render } = setup({ onDelete: vi.fn(async () => true) });
+    const tree = render();
+    const frame = tree.find((element) => element.props['data-master-sheet-frame'] !== undefined)!;
+    const content = tree.find((element) => element.props['data-master-sheet-content'] !== undefined)!;
+    const actions = tree.find((element) => element.props['data-master-sheet-actions'] !== undefined)!;
+    expect(frame.props.style).toMatchObject({ height: '100%', minHeight: 0, overflow: 'hidden' });
+    expect(content.props.style).toMatchObject({ flex: 1, minHeight: 0, overflow: 'auto' });
+    expect(actions.props.style.flexShrink).toBe(0);
+    expect(groupElement(elements(content))).toBeDefined();
+    expect(byLabel(elements(content), '刪除此項目')).toBeUndefined();
+    expect(byLabel(elements(content), '關閉')).toBeUndefined();
+    expect(byLabel(elements(actions), '刪除此項目')).toBeDefined();
+    expect(byLabel(elements(actions), '關閉')).toBeDefined();
+    expect(groupElement(elements(actions))).toBeUndefined();
+    byLabel(tree, '改名：土木').props.onClick();
+    expect(render().some((element) => element.props['data-master-sheet-actions'] !== undefined)).toBe(false);
+    expect(byLabel(render(), '儲存')).toBeDefined();
+  });
+  it('唯讀底部區僅有關閉，即使提供刪除 callback 也不顯示', () => {
+    const { render } = setup({ isReadOnly: true, onDelete: vi.fn(async () => true) });
+    const actions = render().find((element) => element.props['data-master-sheet-actions'] !== undefined)!;
+    expect(elements(actions).filter((element) => element.props.label).map((element) => element.props.label)).toEqual(['關閉']);
+  });
+  it('Escape 收起但保留輸入，重新聚焦或輸入可展開，離開群組則收起', () => {
+    const { render, renderGroup } = setup();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
+    const event = { key: 'Escape', nativeEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    const form = () => renderGroup().find((element) => element.type === 'form')!;
+    form().props.onKeyDown({ ...event, nativeEvent: { isComposing: true } });
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeDefined();
+    form().props.onKeyDown(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce(); expect(event.stopPropagation).toHaveBeenCalledOnce();
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeUndefined();
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.value).toBe('梁筋');
+    expect(byLabel(render(), '土木').props.isOpen).toBe(true);
+    byLabel(renderGroup(), '搜尋或新增工項').props.onFocus();
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeDefined();
+    form().props.onBlur({ currentTarget: { contains: () => true }, relatedTarget: {} });
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeDefined();
+    form().props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null });
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeUndefined();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋二');
+    expect(byLabel(renderGroup(), '新增「梁筋二」到工項')).toBeDefined();
+  });
+  it('空白與正規化完全相同隱藏按鈕，切換群組改變新增目標', () => {
+    const { render, renderGroup } = setup({ groups: [
+      { key: 'tasks', label: '工項', items: [{ id: 'a', value: 'RC 基礎' }], onAdd: vi.fn(async () => true) },
+      { key: 'vendors', label: '廠商', items: [], onAdd: vi.fn(async () => true) },
+    ] });
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('  rc　基礎 ');
+    expect(render().some((element) => element.props['data-master-add-bar'] !== undefined)).toBe(false);
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('   ');
+    expect(byLabel(renderGroup(), '新增「   」到工項')).toBeUndefined();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeDefined();
+    const vendor = render().filter((element) => typeof element.type === 'function' && element.type.name === 'MasterGroup')[1];
+    vendor.props.onQuery('建材行');
+    expect(byLabel(renderGroup(1), '新增「建材行」到廠商')).toBeDefined();
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeUndefined();
+    groupElement(render()).props.onActivate();
+    expect(byLabel(renderGroup(), '新增「梁筋」到工項')).toBeDefined();
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.isLabelHidden).toBe(true);
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.placeholder).toBe('搜尋或新增工項');
+  });
+  it('刪除成功後清空該組搜尋，取消編輯則保留', async () => {
+    const { render, renderGroup } = setup({ groups: [{ key: 'tasks', label: '工項', items: [{ id: 'a', value: 'RC 基礎' }], onSave: vi.fn(async () => true), onDelete: vi.fn(async () => true) }] });
+    byLabel(renderGroup(), '搜尋工項').props.onChange('RC');
+    byLabel(renderGroup(), 'RC 基礎').props.onClick();
+    byLabel(render(), '取消').props.onClick(); await Promise.resolve();
+    expect(byLabel(renderGroup(), '搜尋工項').props.value).toBe('RC');
+    byLabel(renderGroup(), 'RC 基礎').props.onClick();
+    byLabel(render(), '刪除').props.onClick(); await Promise.resolve();
+    expect(byLabel(renderGroup(), '搜尋工項').props.value).toBe('');
   });
   it('新增失敗保留原輸入與詳細頁以供重試', async () => {
     const { render, renderGroup, add } = setup();
@@ -138,5 +248,10 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     const readOnly = setup({ isReadOnly: true });
     expect(byLabel(readOnly.render(), '改名：土木')).toBeUndefined();
     expect(byLabel(readOnly.renderGroup(), '搜尋或新增工項')).toBeUndefined();
+    groupElement(readOnly.render()).props.onQuery('唯讀');
+    expect(byLabel(readOnly.renderGroup(), '新增「唯讀」到工項')).toBeUndefined();
+    const searchOnly = setup({ groups: [{ key: 'tasks', label: '工項', items: [] }] });
+    groupElement(searchOnly.render()).props.onQuery('僅搜尋');
+    expect(byLabel(searchOnly.renderGroup(), '新增「僅搜尋」到工項')).toBeUndefined();
   });
 });

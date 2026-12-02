@@ -13,6 +13,10 @@ import { notifyReact } from './react-store';
 import { sectionLabels, memoryCandidateLabels, floorRangeText, debugSnapshot } from '../settings/views/settings-view';
 import { groupMemoryCandidates, confirmationSelection, rejectionSelection, memoryCandidateImpact } from '../settings/memory-review';
 import { APP_VERSION } from '../version';
+import { MasterAddPopup } from './react-master-detail-sheet';
+import { normalizeSearch } from './shell';
+import { isReadOnlySite } from './sync-runtime';
+import { saveTradeSettings, saveMaterialTypeSettings } from '../settings/settings-actions';
 
 export const preStyle = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' } as const;
 export function SettingsFrame({ title, children, home = false }: { title: string; children: ReactNode; home?: boolean }) {
@@ -59,12 +63,60 @@ function ManagedRows({ rows, kind, label }: { rows: NameRow[]; kind: string; lab
 }
 export function MasterSettings() {
   const [query, setQuery] = useState('');
+  const [isSearchActive, setIsSearchActive] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
+  const [addError, setAddError] = useState('');
+  const searchForm = useRef<HTMLFormElement>(null);
+  const acting = useRef(false);
+  const composing = useRef(false);
   const section = settingsState.activeSection;
+  const canCreateParent = section === 'trade-tasks' || section === 'materials';
+  const parentLabel = section === 'trade-tasks' ? '工種' : '材料類型';
+  const searchLabel = `${isReadOnlySite() ? '搜尋' : '搜尋或新增'}${section === 'trade-tasks' ? '工種、工項或廠商' : '材料類型'}`;
+  const parents = section === 'trade-tasks' ? appState.settingsTrades : appState.materialTypes;
+  const keyword = normalizeSearch(query);
+  const isNewParent = canCreateParent && !!keyword && !parents.some((row) => normalizeSearch(row.name) === keyword);
+  const canAddParent = isSearchActive && isNewParent && !isReadOnlySite();
+  const addParent = async () => {
+    if (acting.current || composing.current || !isNewParent || isReadOnlySite()) return;
+    acting.current = true; setIsAdding(true); setAddError('');
+    try {
+      if (!await (section === 'trade-tasks' ? saveTradeSettings(query, 'trade') : saveMaterialTypeSettings(query))) return;
+      setQuery('');
+      searchForm.current?.querySelector('input')?.focus();
+      const added = (section === 'trade-tasks' ? appState.settingsTrades : appState.materialTypes).find((row) => normalizeSearch(row.name) === keyword);
+      if (added) requestAnimationFrame(() => {
+        const row = document.querySelector<HTMLElement>(`[data-master-parent-id="${CSS.escape(added.id)}"]`);
+        row?.scrollIntoView({ block: 'nearest' });
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) row?.animate([{ backgroundColor: 'var(--color-background-muted)' }, { backgroundColor: 'transparent' }], { duration: 1200 });
+      });
+    } catch (cause) { setAddError(cause instanceof Error ? cause.message : '儲存失敗，請重試。'); }
+    finally { acting.current = false; setIsAdding(false); }
+  };
   const title = sectionLabels.find(([key]) => key === section)?.[1] ?? '主檔';
   const label = section === 'sites' ? '工地名稱' : section === 'locations' ? '位置' : '模板內容';
   const rows = section === 'templates' ? appState.settingsTemplates.map((row) => ({ id: row.id, name: row.text })) : appState.settingsRows;
   return <SettingsFrame title={title}>
-    <TextInput label={section === 'trade-tasks' ? '搜尋工種、工項或廠商' : `搜尋${title}`} size="lg" type="search" value={query} onChange={setQuery} />
+    {canCreateParent ? <form ref={searchForm} onSubmit={(event) => { event.preventDefault(); void addParent(); }}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setIsSearchActive(false); }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && canAddParent && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+          event.preventDefault(); event.stopPropagation(); setIsSearchActive(false);
+        }
+      }}>
+      <VStack data-master-input-container style={{ position: 'relative', minWidth: 0 }}>
+        <TextInput label={searchLabel} placeholder={searchLabel} isLabelHidden
+          size="lg" type="search" value={query} isReadOnly={isAdding} autoComplete="off"
+          onChange={(text) => { setQuery(text); setIsSearchActive(true); }} onFocus={() => setIsSearchActive(true)}
+          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) { if (event.key === 'Enter') event.preventDefault(); return; }
+            if (event.key === 'Enter') { event.preventDefault(); void addParent(); }
+          }} />
+        {canAddParent && <MasterAddPopup label={`新增「${query}」為${parentLabel}`} isBusy={isAdding} onAdd={() => { void addParent(); }} />}
+      </VStack>
+      {addError && <Text role="alert">{addError}</Text>}
+    </form> : <TextInput label={`搜尋${title}`} size="lg" type="search" value={query} onChange={setQuery} />}
     {section === 'trade-tasks' ? <TradeSettings query={query} /> : section === 'materials' ? <MaterialsSettings query={query} /> : <>
       <Button label={`新增${title}`} size="lg" data-settings-action="add" />
       {settingsState.adding && <NameForm label={label} />}

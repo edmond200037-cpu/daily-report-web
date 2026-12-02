@@ -5,12 +5,21 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Button } from '@astryxdesign/core/Button';
+import { Divider } from '@astryxdesign/core/Divider';
 import { List, ListItem } from '@astryxdesign/core/List';
-import { isReadOnlySite } from './sync-runtime';
 import { confirmAction } from './react-confirm';
 import { normalizeSearch } from './shell';
 
 type ActionResult = Promise<void | boolean>;
+/** 主頁與詳細頁共用的新增浮層，不占用下方清單空間。 */
+export function MasterAddPopup({ label, isBusy, onAdd }: { label: string; isBusy: boolean; onAdd: () => void }) {
+  return <VStack gap={0} data-master-add-popup style={{ position: 'absolute', insetBlockStart: '100%', insetInline: 0, zIndex: 2, background: 'var(--color-background-popover)', borderRadius: 'var(--radius-element)', overflow: 'hidden' }}>
+    <Divider />
+    <Button label={label} size="lg" variant="secondary" width="100%"
+      style={{ minHeight: 'var(--spacing-12)', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+      isDisabled={isBusy} onPointerDown={(event) => event.preventDefault()} onClick={onAdd} />
+  </VStack>;
+}
 export type MasterEditTarget = { kind: 'rename' } | { kind: 'child'; groupKey: string; childId?: string };
 export interface MasterDetailGroup {
   key: string;
@@ -24,8 +33,9 @@ export interface MasterDetailGroup {
   onDelete?: (childId: string) => ActionResult;
 }
 
-function MasterGroup({ group, query, onQuery, isReadOnly, isBusy, onAdd, onEdit }: {
+function MasterGroup({ group, query, onQuery, isActive, onActivate, onDeactivate, isReadOnly, isBusy, onAdd, onEdit }: {
   group: MasterDetailGroup; query: string; onQuery: (value: string) => void;
+  isActive: boolean; onActivate: () => void; onDeactivate: () => void;
   isReadOnly: boolean; isBusy: boolean;
   onAdd: (value: string) => Promise<boolean>; onEdit: (childId: string) => void;
 }) {
@@ -35,6 +45,8 @@ function MasterGroup({ group, query, onQuery, isReadOnly, isBusy, onAdd, onEdit 
   const [existingId, setExistingId] = useState('');
   const keyword = normalizeSearch(query);
   const items = group.items.filter((child) => normalizeSearch(child.value).includes(keyword));
+  const canAdd = isActive && !isReadOnly && !!group.onAdd && !!keyword
+    && !group.items.some((child) => normalizeSearch(child.value) === keyword);
   const submit = async () => {
     if (isReadOnly || isBusy || composing.current || !keyword) return;
     const existing = group.items.find((child) => normalizeSearch(child.value) === keyword);
@@ -53,8 +65,16 @@ function MasterGroup({ group, query, onQuery, isReadOnly, isBusy, onAdd, onEdit 
   };
   return <VStack gap={3} as="section" aria-label={group.label} style={{ minWidth: 0 }}>
     <Heading level={3}>{group.label}</Heading>
-    {!isReadOnly && <form ref={form} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    {!isReadOnly && <form ref={form} onSubmit={(event) => { event.preventDefault(); void submit(); }}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onDeactivate(); }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && canAdd && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+          event.preventDefault(); event.stopPropagation(); onDeactivate();
+        }
+      }}>
+      <VStack data-master-input-container style={{ position: 'relative', minWidth: 0 }}>
       <TextInput label={`${group.onAdd ? '搜尋或新增' : '搜尋'}${group.label}`} size="lg" value={query}
+        isLabelHidden placeholder={`${group.onAdd ? '搜尋或新增' : '搜尋'}${group.label}`} onFocus={onActivate}
         onChange={(text) => { onQuery(text); setExistingId(''); }} isReadOnly={isBusy} autoComplete="off"
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(event) => {
@@ -63,6 +83,8 @@ function MasterGroup({ group, query, onQuery, isReadOnly, isBusy, onAdd, onEdit 
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           void submit();
         }} />
+      {canAdd && <MasterAddPopup label={`新增「${query}」到${group.label}`} isBusy={isBusy} onAdd={() => { void submit(); }} />}
+      </VStack>
     </form>}
     {existingId && <Text role="status">已存在：{group.items.find((child) => child.id === existingId)?.value}</Text>}
     <List hasDividers density="spacious">{items.map((child) => <ListItem key={child.id} id={`${id}-${child.id}`} tabIndex={-1}
@@ -88,6 +110,7 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
   const [isOpen, setIsOpen] = useState(false);
   const [page, setPage] = useState<MasterEditTarget | null>(null);
   const [queries, setQueries] = useState<Record<string, string>>({});
+  const [activeGroupKey, setActiveGroupKey] = useState('');
   const [value, setValue] = useState('');
   const [initialValue, setInitialValue] = useState('');
   const [isBusy, setIsBusy] = useState(false);
@@ -115,6 +138,7 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
     if (isOpen || acting.current) return;
     setPage(null);
     setQueries({});
+    setActiveGroupKey('');
     setError('');
     setIsOpen(true);
     if (target) edit(target);
@@ -145,6 +169,7 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
     setError('');
     try {
       if (await action() === false) return;
+      if (page?.kind === 'child') setQueries((current) => ({ ...current, [page.groupKey]: '' }));
       setPage(null);
       if (close) setIsOpen(false);
     } catch (cause) {
@@ -159,7 +184,8 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
   return <>
     {trigger(open)}
     <BottomSheet label={parent.name} isOpen={isOpen} height="tall" purpose="form" padding={4} onOpenChange={(next) => { if (!next) void leave(true); }}>
-      <VStack gap={4} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+      <VStack gap={4} data-master-sheet-frame style={{ height: '100%', minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
+      <VStack gap={4} data-master-sheet-content style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto', overflowWrap: 'anywhere' }}>
         {page && !isReadOnly ? <>
           <Button label="返回" size="lg" width="fit-content" variant="ghost" isDisabled={isBusy} onClick={() => { void leave(false); }} />
           <Heading level={2}>{page.kind === 'rename' ? '改名' : `編輯${group?.label ?? ''}`}</Heading>
@@ -179,59 +205,21 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
               onClick={() => edit({ kind: 'rename' })}>{parent.name}</Button>
             : parent.name}</Heading>
           {groups.map((row) => <MasterGroup key={row.key} group={row} query={queries[row.key] ?? ''}
-            onQuery={(text) => setQueries((current) => ({ ...current, [row.key]: text }))}
+            isActive={activeGroupKey === row.key} onActivate={() => setActiveGroupKey(row.key)}
+            onDeactivate={() => setActiveGroupKey((current) => current === row.key ? '' : current)}
+            onQuery={(text) => { setActiveGroupKey(row.key); setQueries((current) => ({ ...current, [row.key]: text })); }}
             isReadOnly={isReadOnly} isBusy={isBusy} onAdd={(text) => add(row, text)}
             onEdit={(childId) => edit({ kind: 'child', groupKey: row.key, childId })} />)}
-          {!isReadOnly && onDelete && <Button label={deleteLabel} size="lg" variant="destructive" isLoading={isBusy} onClick={() => { void run(onDelete, true); }} />}
         </>}
         {error && <Text role="alert">{error}</Text>}
-        <Button label="關閉" size="lg" isDisabled={isBusy} onClick={() => { void leave(true); }} />
+        {page && !isReadOnly && <Button label="關閉" size="lg" isDisabled={isBusy} onClick={() => { void leave(true); }} />}
       </VStack>
-    </BottomSheet>
-  </>;
-}
-
-export function AddNameSheet({ label, fieldLabel, onSave }: { label: string; fieldLabel: string; onSave: (name: string) => Promise<boolean> }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [isBusy, setIsBusy] = useState(false);
-  const [error, setError] = useState('');
-  const acting = useRef(false);
-  const composing = useRef(false);
-  const close = async () => {
-    if (acting.current) return;
-    acting.current = true;
-    try { if (!name || await confirmAction('要捨棄修改嗎？')) setIsOpen(false); }
-    finally { acting.current = false; }
-  };
-  const save = async () => {
-    if (acting.current || composing.current || !name.trim() || isReadOnlySite()) return;
-    acting.current = true;
-    setIsBusy(true);
-    setError('');
-    try { if (await onSave(name)) setIsOpen(false); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '儲存失敗，請重試。'); }
-    finally { acting.current = false; setIsBusy(false); }
-  };
-  // Preserve the existing trade/material heading, error placement and spacing.
-  const isTrade = fieldLabel === '工種名稱';
-  const form = <form onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onSubmit={(event) => { event.preventDefault(); void save(); }}>
-    <VStack gap={3}>
-      {!isTrade && <Heading level={2}>{label}</Heading>}
-      <TextInput label={fieldLabel} size="lg" value={name} onChange={setName} isRequired isDisabled={isBusy} onKeyDown={(event) => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }} />
-      <Button label="儲存" size="lg" type="submit" variant="primary" isDisabled={!name.trim()} isLoading={isBusy} />
-      <Button label="取消" size="lg" isDisabled={isBusy} onClick={() => { void close(); }} />
-      {!isTrade && error && <Text role="alert">{error}</Text>}
-    </VStack>
-  </form>;
-  return <>
-    <Button label={label} size="lg" onClick={() => { setName(''); setError(''); setIsOpen(true); }} />
-    <BottomSheet label={label} isOpen={isOpen} height="tall" purpose="form" padding={4} onOpenChange={(next) => { if (!next) void close(); }}>
-      {isTrade ? <VStack gap={4}>
-        <Heading level={2}>{label}</Heading>
-        {form}
-        {error && <Text role="alert">{error}</Text>}
-      </VStack> : form}
+      {(!page || isReadOnly) && <VStack gap={3} data-master-sheet-actions style={{ flexShrink: 0, minWidth: 0 }}>
+        <Divider />
+        {!isReadOnly && onDelete && <Button label={deleteLabel} size="lg" variant="destructive" style={{ minHeight: 'var(--spacing-12)' }} isLoading={isBusy} onClick={() => { void run(onDelete, true); }} />}
+        <Button label="關閉" size="lg" style={{ minHeight: 'var(--spacing-12)' }} isDisabled={isBusy} onClick={() => { void leave(true); }} />
+      </VStack>}
+      </VStack>
     </BottomSheet>
   </>;
 }
