@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { addBarMarkup, dailyMarkup } from './helpers/react-daily';
 import { appState } from '../../src/app/state';
 import { DailyInputs } from '../../src/app/react-daily-inputs';
-import { createContact, createMaterialEntry, createTrade, createWorkItem } from '../../src/domain/daily';
+import { createContact, createMaterialEntry, createSpecial, createTrade, createWorkItem } from '../../src/domain/daily';
 import { editContactEntry } from '../../src/daily/entry-workflow';
 import { restoreWorkDrafts } from '../../src/daily/work-input';
 import { previewContactEntry, previewMaterialEntry, previewTradeEntry } from '../../src/daily/entry-preview';
@@ -54,8 +54,11 @@ describe('React 日報輸入區', () => {
       expect(addBarMarkup()).toContain(`data-daily-action="${action}"`);
   });
 
-  it('三個編輯面板在欄位之後、刪除之前顯示單筆輸出，特殊事項不加預覽', () => {
+  it('三個編輯面板在操作 footer 的主要按鈕之前顯示單筆輸出，捲動內容與特殊事項不加預覽', () => {
     const trade = editors();
+    const special = createSpecial(0);
+    appState.daily.report.specialItems = [special];
+    appState.justAddedEntry = { kind: 'special', id: special.id };
     const html = renderToStaticMarkup(<DailyInputs />);
     expect(html.match(/aria-label="輸出預覽"/g)).toHaveLength(3);
     for (const output of [
@@ -69,8 +72,19 @@ describe('React 日報輸入區', () => {
     expect(panels[1].indexOf('aria-label="輸出預覽"')).toBeGreaterThan(panels[1].indexOf('材料類型'));
     expect(panels[2].indexOf('aria-label="輸出預覽"')).toBeGreaterThan(panels[2].indexOf('聯絡廠商'));
     for (const [index, name] of ['施工紀錄', '進料', '聯絡事項'].entries()) {
-      expect(panels[index].indexOf('輸出預覽')).toBeLessThan(panels[index].indexOf(`刪除${name}`));
+      const panel = panels[index].split('aria-label="特殊事項面板"')[0];
+      const footerStart = panel.indexOf(`aria-label="${name}操作"`);
+      expect(footerStart).toBeGreaterThan(-1);
+      expect(panel.slice(0, footerStart)).not.toContain('aria-label="輸出預覽"');
+      const footer = panel.slice(footerStart).split('</footer>')[0];
+      expect(footer).toContain('aria-label="輸出預覽"');
+      const action = ['finish-entry', 'save-material', 'save-contact'][index];
+      expect(footer.indexOf('aria-label="輸出預覽"')).toBeLessThan(footer.indexOf(`data-daily-action="${action}"`));
+      expect(footer).toContain('max-height:30dvh;overflow-y:auto;min-height:0');
+      expect(footer).not.toContain(`刪除${name}`);
     }
+    expect(html.split('aria-label="特殊事項面板"')[1]).not.toContain('aria-label="輸出預覽"');
+    appState.justAddedEntry = null;
     expect(html).toContain('white-space:pre-wrap;overflow-wrap:anywhere;font:inherit');
   });
 

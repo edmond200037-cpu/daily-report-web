@@ -1,5 +1,5 @@
 import { HStack } from '@astryxdesign/core/HStack';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { mountContent, unmountContent } from './react-content';
 import { createReorderable } from '@astryxdesign/core';
 import { createSwipe } from '@astryxdesign/core/Swipe';
@@ -37,6 +37,8 @@ import {
 } from '../daily/views/daily-entry';
 import {
   snapshotWorkDrafts,
+  subscribeWorkDrafts,
+  workDraft,
   restoreWorkDrafts,
   workSuggestions,
   clearWorkItemDetails,
@@ -351,11 +353,19 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
 
 function EntryPreview({ text, emptyMessage = '填寫必要欄位後，這裡會顯示這筆的輸出文字。' }: { text: string; emptyMessage?: string }) {
   return (
-    <VStack gap={2} as="section" aria-label="輸出預覽">
+    <VStack gap={2} as="section" aria-label="輸出預覽" style={{ maxHeight: '30dvh', overflowY: 'auto', minHeight: 0 }}>
       <Heading level={3}>輸出預覽</Heading>
       {text ? <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{text}</pre> : <Text>{emptyMessage}</Text>}
     </VStack>
   );
+}
+
+// Only this footer preview subscribes: typing never notifies DailyInputs or
+// changes Typeahead's key, focus, cursor or composition lifecycle.
+function TradeEntryPreview({ trade }: { trade: TradeSection }) {
+  const getSnapshot = () => workDraft(trade.id);
+  const query = useSyncExternalStore(subscribeWorkDrafts, getSnapshot, getSnapshot);
+  return <EntryPreview text={previewTradeEntry(appState.daily.report, trade.id, query)} />;
 }
 
 function TradeEditor({ trade }: { trade: TradeSection }) {
@@ -570,9 +580,6 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
           已連接 {appState.daily.linkedMaterialEntries(trade.id).length} 筆進料
         </Text>
       )}
-      {/* query is local to this editor: preview updates keep Typeahead's key,
-          focus and IME engine, without notifying the page or saving anything. */}
-      <EntryPreview text={previewTradeEntry(appState.daily.report, trade.id, query)} />
     </VStack>
   );
 }
@@ -1108,27 +1115,30 @@ export function DailyInputs() {
         </List>
       </VStack>
       <EditorSheet label="施工紀錄" isOpen={Boolean(editingTrade)} onClose={closeTrade}
-        footer={editingTrade && <Grid columns={2} gap={2}>
+        footer={editingTrade && <VStack gap={3}>
+          <TradeEntryPreview trade={editingTrade} />
+          <Grid columns={2} gap={2}>
           <Button label="完成施工紀錄" data-daily-action="finish-entry" variant="primary" size="lg" isDisabled={locked()}
             clickAction={() => action('finish-entry', { id: editingTrade.id })} />
           <Button label="關閉" size="lg" onClick={closeTrade} />
-        </Grid>}>
+        </Grid></VStack>}>
         {editingTrade && <VStack gap={4}>
           <TradeEditor key={editingTrade.id} trade={editingTrade} />
           <Button label="刪除施工紀錄" size="lg" variant="destructive" isDisabled={locked()} onClick={() => { void remove('trade', editingTrade.id); }} />
         </VStack>}
       </EditorSheet>
       <EditorSheet label="進料" isOpen={Boolean(appState.materialEditor)} onClose={cancelMaterial}
-        footer={<Grid columns={2} gap={2}>
+        footer={<VStack gap={3}>
+          {appState.materialEditor && <EntryPreview text={previewMaterialEntry(report, appState.materialEditor.value)}
+            emptyMessage={appState.materialEditor.value.entryType === 'independent' && !appState.materialEditor.value.connectedTradeSectionId
+              ? '獨立進料尚未連接工種，不會輸出到日報。' : undefined} />}
+          <Grid columns={2} gap={2}>
           <Button label="儲存進料" data-daily-action="save-material" variant="primary" size="lg" isDisabled={locked()}
             clickAction={() => action('save-material')} />
           <Button label="取消進料輸入" size="lg" clickAction={cancelMaterial} />
-        </Grid>}>
+        </Grid></VStack>}>
         {appState.materialEditor && <VStack gap={4}>
           <MaterialEditor key={appState.materialEditor.id} connection={materialConnection(appState.materialEditor.value)} />
-          <EntryPreview text={previewMaterialEntry(report, appState.materialEditor.value)}
-            emptyMessage={appState.materialEditor.value.entryType === 'independent' && !appState.materialEditor.value.connectedTradeSectionId
-              ? '獨立進料尚未連接工種，不會輸出到日報。' : undefined} />
           {appState.materialEditor.originalId && <Button label="刪除進料" size="lg" variant="destructive" isDisabled={locked()} onClick={() => {
             const id = appState.materialEditor?.originalId;
             if (id) { appState.materialEditor = null; void remove('material', id); }
@@ -1136,14 +1146,15 @@ export function DailyInputs() {
         </VStack>}
       </EditorSheet>
       <EditorSheet label="聯絡事項" isOpen={Boolean(appState.contactEditor)} onClose={cancelContact}
-        footer={<Grid columns={2} gap={2}>
+        footer={<VStack gap={3}>
+          {appState.contactEditor && <EntryPreview text={previewContactEntry(report, appState.contactEditor)} />}
+          <Grid columns={2} gap={2}>
           <Button label="完成聯絡事項" data-daily-action="save-contact" variant="primary" size="lg" isDisabled={locked()}
             clickAction={() => action('save-contact')} />
           <Button label="取消聯絡輸入" size="lg" clickAction={cancelContact} />
-        </Grid>}>
+        </Grid></VStack>}>
         {appState.contactEditor && <VStack gap={4}>
           <ContactEditor key={appState.contactEditor.id} />
-          <EntryPreview text={previewContactEntry(report, appState.contactEditor)} />
           {appState.contactEditor.originalId && <Button label="刪除聯絡事項" size="lg" variant="destructive" isDisabled={locked()} onClick={() => {
             const id = appState.contactEditor?.originalId;
             if (id) { appState.contactEditor = null; persistEntryDraft(); void remove('contact', id); }
