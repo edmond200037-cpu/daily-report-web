@@ -181,7 +181,8 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
   return <>
     {trigger(open)}
     <BottomSheet label={parent.name} isOpen={isOpen} height="tall" purpose="form" padding={4} onOpenChange={(next) => { if (!next) void leave(true); }}>
-      <VStack gap={4} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+      <VStack gap={4} data-master-sheet-frame style={{ height: '100%', minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
+      <VStack gap={4} data-master-sheet-content style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto', overflowWrap: 'anywhere' }}>
         {page && !isReadOnly ? <>
           <Button label="返回" size="lg" width="fit-content" variant="ghost" isDisabled={isBusy} onClick={() => { void leave(false); }} />
           <Heading level={2}>{page.kind === 'rename' ? '改名' : `編輯${group?.label ?? ''}`}</Heading>
@@ -206,10 +207,15 @@ export function MasterDetailSheet({ parent, groups, isReadOnly = false, nameLabe
             onQuery={(text) => { setActiveGroupKey(row.key); setQueries((current) => ({ ...current, [row.key]: text })); }}
             isReadOnly={isReadOnly} isBusy={isBusy} onAdd={(text) => add(row, text)}
             onEdit={(childId) => edit({ kind: 'child', groupKey: row.key, childId })} />)}
-          {!isReadOnly && onDelete && <Button label={deleteLabel} size="lg" variant="destructive" isLoading={isBusy} onClick={() => { void run(onDelete, true); }} />}
         </>}
         {error && <Text role="alert">{error}</Text>}
-        <Button label="關閉" size="lg" isDisabled={isBusy} onClick={() => { void leave(true); }} />
+        {page && !isReadOnly && <Button label="關閉" size="lg" isDisabled={isBusy} onClick={() => { void leave(true); }} />}
+      </VStack>
+      {(!page || isReadOnly) && <VStack gap={3} data-master-sheet-actions style={{ flexShrink: 0, minWidth: 0 }}>
+        <Divider />
+        {!isReadOnly && onDelete && <Button label={deleteLabel} size="lg" variant="destructive" style={{ minHeight: 'var(--spacing-12)' }} isLoading={isBusy} onClick={() => { void run(onDelete, true); }} />}
+        <Button label="關閉" size="lg" style={{ minHeight: 'var(--spacing-12)' }} isDisabled={isBusy} onClick={() => { void leave(true); }} />
+      </VStack>}
       </VStack>
     </BottomSheet>
   </>;

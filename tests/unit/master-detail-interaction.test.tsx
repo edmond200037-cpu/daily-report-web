@@ -154,6 +154,30 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     expect(elements(children[1]).some((element) => element.props.label === '新增「梁筋」到工項')).toBe(true);
     expect([...render(), ...tree].some((element) => element.props['data-master-add-bar'] !== undefined)).toBe(false);
   });
+  it('詳細頁刪除與關閉位於獨立底部區，群組只在可捲動內容內', () => {
+    const { render } = setup({ onDelete: vi.fn(async () => true) });
+    const tree = render();
+    const frame = tree.find((element) => element.props['data-master-sheet-frame'] !== undefined)!;
+    const content = tree.find((element) => element.props['data-master-sheet-content'] !== undefined)!;
+    const actions = tree.find((element) => element.props['data-master-sheet-actions'] !== undefined)!;
+    expect(frame.props.style).toMatchObject({ height: '100%', minHeight: 0, overflow: 'hidden' });
+    expect(content.props.style).toMatchObject({ flex: 1, minHeight: 0, overflow: 'auto' });
+    expect(actions.props.style.flexShrink).toBe(0);
+    expect(groupElement(elements(content))).toBeDefined();
+    expect(byLabel(elements(content), '刪除此項目')).toBeUndefined();
+    expect(byLabel(elements(content), '關閉')).toBeUndefined();
+    expect(byLabel(elements(actions), '刪除此項目')).toBeDefined();
+    expect(byLabel(elements(actions), '關閉')).toBeDefined();
+    expect(groupElement(elements(actions))).toBeUndefined();
+    byLabel(tree, '改名：土木').props.onClick();
+    expect(render().some((element) => element.props['data-master-sheet-actions'] !== undefined)).toBe(false);
+    expect(byLabel(render(), '儲存')).toBeDefined();
+  });
+  it('唯讀底部區僅有關閉，即使提供刪除 callback 也不顯示', () => {
+    const { render } = setup({ isReadOnly: true, onDelete: vi.fn(async () => true) });
+    const actions = render().find((element) => element.props['data-master-sheet-actions'] !== undefined)!;
+    expect(elements(actions).filter((element) => element.props.label).map((element) => element.props.label)).toEqual(['關閉']);
+  });
   it('Escape 收起但保留輸入，重新聚焦或輸入可展開，離開群組則收起', () => {
     const { render, renderGroup } = setup();
     byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
