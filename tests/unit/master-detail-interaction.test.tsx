@@ -18,6 +18,7 @@ vi.mock('react', async (original) => ({
     return hooks.slots[index];
   },
   useId: () => 'group',
+  useEffect: () => undefined,
 }));
 vi.mock('../../src/app/react-confirm', () => ({ confirmAction: hooks.confirm }));
 vi.mock('../../src/app/sync-runtime', () => ({ isReadOnlySite: () => false }));
@@ -61,7 +62,7 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     const focus = vi.fn();
     for (const value of ['開挖', '模板', '綁紮']) {
       let tree = renderGroup();
-      tree.find((element) => element.type === 'form')!.props.ref.current = { querySelector: () => ({ focus }) };
+      tree.find((element) => element.type === 'form')!.props.ref({ querySelector: () => ({ focus }) });
       byLabel(tree, '搜尋或新增工項').props.onChange(value);
       tree = renderGroup();
       enter(byLabel(tree, '搜尋或新增工項'));
@@ -114,6 +115,7 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
   });
   it('點既有工項編輯後儲存回詳細頁，仍在同一 Sheet', async () => {
     const { render, renderGroup, props } = setup();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('RC');
     byLabel(renderGroup(), 'RC 基礎').props.onClick();
     byLabel(render(), '工項').props.onChange('新工項');
     render().find((element) => element.type === 'form')!.props.onSubmit({ preventDefault: vi.fn() });
@@ -121,6 +123,53 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     await Promise.resolve();
     expect(byLabel(render(), '改名：土木')).toBeDefined();
     expect(byLabel(render(), '土木').props.isOpen).toBe(true);
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.value).toBe('');
+  });
+  it('懸浮按鈕與 Enter 共用新增路徑，重複點擊只新增一次並保留詳細頁', async () => {
+    const { render, renderGroup, add } = setup();
+    const focus = vi.fn();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
+    const form = renderGroup().find((element) => element.type === 'form')!;
+    form.props.ref({ querySelector: () => ({ focus }), requestSubmit: () => form.props.onSubmit({ preventDefault: vi.fn() }) });
+    const button = byLabel(render(), '新增「梁筋」到工項');
+    const preventDefault = vi.fn(); button.props.onPointerDown({ preventDefault });
+    button.props.onClick(); button.props.onClick();
+    await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
+    await Promise.resolve();
+    expect(preventDefault).toHaveBeenCalledOnce(); expect(focus).toHaveBeenCalledOnce();
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.value).toBe('');
+    expect(byLabel(render(), '新增「梁筋」到工項')).toBeUndefined();
+    expect(byLabel(render(), '土木').props.isOpen).toBe(true);
+    expect(byLabel(render(), '改名：土木')).toBeDefined();
+  });
+  it('空白與正規化完全相同隱藏按鈕，切換群組改變新增目標', () => {
+    const { render, renderGroup } = setup({ groups: [
+      { key: 'tasks', label: '工項', items: [{ id: 'a', value: 'RC 基礎' }], onAdd: vi.fn(async () => true) },
+      { key: 'vendors', label: '廠商', items: [], onAdd: vi.fn(async () => true) },
+    ] });
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('  rc　基礎 ');
+    expect(render().some((element) => element.props['data-master-add-bar'] !== undefined)).toBe(false);
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('   ');
+    expect(byLabel(render(), '新增「   」到工項')).toBeUndefined();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
+    expect(byLabel(render(), '新增「梁筋」到工項')).toBeDefined();
+    const vendor = render().filter((element) => typeof element.type === 'function' && element.type.name === 'MasterGroup')[1];
+    vendor.props.onQuery('建材行');
+    expect(byLabel(render(), '新增「建材行」到廠商')).toBeDefined();
+    groupElement(render()).props.onActivate();
+    expect(byLabel(render(), '新增「梁筋」到工項')).toBeDefined();
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.isLabelHidden).toBe(true);
+    expect(byLabel(renderGroup(), '搜尋或新增工項').props.placeholder).toBe('搜尋或新增工項');
+  });
+  it('刪除成功後清空該組搜尋，取消編輯則保留', async () => {
+    const { render, renderGroup } = setup({ groups: [{ key: 'tasks', label: '工項', items: [{ id: 'a', value: 'RC 基礎' }], onSave: vi.fn(async () => true), onDelete: vi.fn(async () => true) }] });
+    byLabel(renderGroup(), '搜尋工項').props.onChange('RC');
+    byLabel(renderGroup(), 'RC 基礎').props.onClick();
+    byLabel(render(), '取消').props.onClick(); await Promise.resolve();
+    expect(byLabel(renderGroup(), '搜尋工項').props.value).toBe('RC');
+    byLabel(renderGroup(), 'RC 基礎').props.onClick();
+    byLabel(render(), '刪除').props.onClick(); await Promise.resolve();
+    expect(byLabel(renderGroup(), '搜尋工項').props.value).toBe('');
   });
   it('新增失敗保留原輸入與詳細頁以供重試', async () => {
     const { render, renderGroup, add } = setup();
@@ -138,5 +187,10 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     const readOnly = setup({ isReadOnly: true });
     expect(byLabel(readOnly.render(), '改名：土木')).toBeUndefined();
     expect(byLabel(readOnly.renderGroup(), '搜尋或新增工項')).toBeUndefined();
+    groupElement(readOnly.render()).props.onQuery('唯讀');
+    expect(byLabel(readOnly.render(), '新增「唯讀」到工項')).toBeUndefined();
+    const searchOnly = setup({ groups: [{ key: 'tasks', label: '工項', items: [] }] });
+    groupElement(searchOnly.render()).props.onQuery('僅搜尋');
+    expect(byLabel(searchOnly.render(), '新增「僅搜尋」到工項')).toBeUndefined();
   });
 });
