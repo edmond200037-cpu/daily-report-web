@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
 import pg from './db-tests/node_modules/pg/lib/index.js';
 import { checkMigrationHistory } from './sync-migration-preflight.mjs';
 
@@ -21,7 +22,12 @@ const run = (dryRun) => {
   // The connection string is a secret, including when a child prints an error.
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.split(databaseUrl).join('[DB URL]').replace(/postgres(?:ql)?:\/\/\S+/gi, '[DB URL]');
   process.stdout.write(output);
+  if (dryRun && process.env.GITHUB_STEP_SUMMARY) {
+    // Indent the sanitized output as a Markdown code block, including CLI backticks.
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n## Migration dry-run\n\n${output.split('\n').map((line) => `    ${line}`).join('\n')}\n\n`);
+  }
   if (result.error || result.status !== 0) throw new Error('資料庫 migration 未完成；停止前端發布，請核對 schema 與 migration history。');
 };
 run(true);
 run(false);
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\nmigration 已完成\n');
