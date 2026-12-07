@@ -77,7 +77,8 @@ export function MasterSettings() {
   const searchLabel = `${isReadOnlySite() ? '搜尋' : '搜尋或新增'}${section === 'trade-tasks' ? '工種、工項或廠商' : '材料類型'}`;
   const parents = section === 'trade-tasks' ? appState.settingsTrades : appState.materialTypes;
   const keyword = normalizeSearch(query);
-  const isNewParent = canCreateParent && !!keyword && !parents.some((row) => normalizeSearch(row.name) === keyword);
+  const existingParent = canCreateParent && keyword ? parents.find((row) => normalizeSearch(row.name) === keyword) : undefined;
+  const isNewParent = canCreateParent && !!keyword && !existingParent;
   const canAddParent = isSearchActive && isNewParent && !isReadOnlySite();
   const addParent = async () => {
     if (acting.current || composing.current || !isNewParent || isReadOnlySite()) return;
@@ -96,7 +97,11 @@ export function MasterSettings() {
   const rows = section === 'templates' ? appState.settingsTemplates.map((row) => ({ id: row.id, name: row.text })) : appState.settingsRows;
   return <SettingsFrame title={title}>
     {canCreateParent ? <form ref={searchForm} onSubmit={(event) => { event.preventDefault(); void addParent(); }}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setIsSearchActive(false); }}
+      onBlur={(event) => {
+        // Hiding an in-flow button here would move the result before click.
+        if (event.relatedTarget?.closest('li') && event.currentTarget.parentElement?.contains(event.relatedTarget)) return;
+        if (!event.currentTarget.contains(event.relatedTarget)) setIsSearchActive(false);
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && canAddParent && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) {
           event.preventDefault(); event.stopPropagation(); setIsSearchActive(false);
@@ -113,6 +118,7 @@ export function MasterSettings() {
           }} />
         {canAddParent && <MasterAddPopup label={`新增「${query}」為${parentLabel}`} isBusy={isAdding} onAdd={() => { void addParent(); }} />}
       </VStack>
+      {existingParent && <Text role="status">已存在：{existingParent.name}</Text>}
       {addError && <Text role="alert">{addError}</Text>}
     </form> : <TextInput label={`搜尋${title}`} size="lg" type="search" value={query} onChange={setQuery} />}
     {section === 'trade-tasks' ? <TradeSettings query={query} openParentId={openParentId} finalFocusRef={searchInput} onParentClose={() => setOpenParentId(null)} /> : section === 'materials' ? <MaterialsSettings query={query} openParentId={openParentId} finalFocusRef={searchInput} onParentClose={() => setOpenParentId(null)} /> : <>

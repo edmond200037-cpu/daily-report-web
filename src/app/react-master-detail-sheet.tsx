@@ -11,9 +11,9 @@ import { confirmAction } from './react-confirm';
 import { normalizeSearch } from './shell';
 
 type ActionResult = Promise<void | boolean>;
-/** 主頁與詳細頁共用的新增浮層，不占用下方清單空間。 */
+/** 主頁與詳細頁共用的新增按鈕，出現時下推清單。 */
 export function MasterAddPopup({ label, isBusy, onAdd }: { label: string; isBusy: boolean; onAdd: () => void }) {
-  return <VStack gap={0} data-master-add-popup style={{ position: 'absolute', insetBlockStart: '100%', insetInline: 0, zIndex: 2, background: 'var(--color-background-popover)', borderRadius: 'var(--radius-element)', overflow: 'hidden' }}>
+  return <VStack gap={0} data-master-add-popup style={{ background: 'var(--color-background-popover)', borderRadius: 'var(--radius-element)', overflow: 'hidden' }}>
     <Divider />
     <Button label={label} size="lg" variant="secondary" width="100%"
       style={{ minHeight: 'var(--spacing-12)', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
@@ -42,16 +42,14 @@ function MasterGroup({ group, query, onQuery, isActive, onActivate, onDeactivate
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const composing = useRef(false);
-  const [existingId, setExistingId] = useState('');
   const keyword = normalizeSearch(query);
+  const existing = keyword ? group.items.find((child) => normalizeSearch(child.value) === keyword) : undefined;
   const items = group.items.filter((child) => normalizeSearch(child.value).includes(keyword));
   const canAdd = isActive && !isReadOnly && !!group.onAdd && !!keyword
-    && !group.items.some((child) => normalizeSearch(child.value) === keyword);
+    && !existing;
   const submit = async () => {
     if (isReadOnly || isBusy || composing.current || !keyword) return;
-    const existing = group.items.find((child) => normalizeSearch(child.value) === keyword);
     if (existing) {
-      setExistingId(existing.id);
       const row = document.getElementById(`${id}-${existing.id}`);
       row?.scrollIntoView({ block: 'nearest' });
       (row?.querySelector<HTMLElement>('button') ?? row)?.focus();
@@ -59,14 +57,17 @@ function MasterGroup({ group, query, onQuery, isActive, onActivate, onDeactivate
     }
     if (group.onAdd && await onAdd(query)) {
       onQuery('');
-      setExistingId('');
       form.current?.querySelector('input')?.focus();
     }
   };
   return <VStack gap={3} as="section" aria-label={group.label} style={{ minWidth: 0 }}>
     <Heading level={3}>{group.label}</Heading>
     {!isReadOnly && <form ref={form} onSubmit={(event) => { event.preventDefault(); void submit(); }}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onDeactivate(); }}
+      onBlur={(event) => {
+        // Keep the result under the pointer until its click finishes.
+        if (event.relatedTarget?.closest('li') && event.currentTarget.parentElement?.contains(event.relatedTarget)) return;
+        if (!event.currentTarget.contains(event.relatedTarget)) onDeactivate();
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && canAdd && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) {
           event.preventDefault(); event.stopPropagation(); onDeactivate();
@@ -75,7 +76,7 @@ function MasterGroup({ group, query, onQuery, isActive, onActivate, onDeactivate
       <VStack data-master-input-container style={{ position: 'relative', minWidth: 0 }}>
       <TextInput label={`${group.onAdd ? '搜尋或新增' : '搜尋'}${group.label}`} size="lg" value={query}
         isLabelHidden placeholder={`${group.onAdd ? '搜尋或新增' : '搜尋'}${group.label}`} onFocus={onActivate}
-        onChange={(text) => { onQuery(text); setExistingId(''); }} isReadOnly={isBusy} autoComplete="off"
+        onChange={onQuery} isReadOnly={isBusy} autoComplete="off"
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return;
@@ -86,9 +87,9 @@ function MasterGroup({ group, query, onQuery, isActive, onActivate, onDeactivate
       {canAdd && <MasterAddPopup label={`新增「${query}」到${group.label}`} isBusy={isBusy} onAdd={() => { void submit(); }} />}
       </VStack>
     </form>}
-    {existingId && <Text role="status">已存在：{group.items.find((child) => child.id === existingId)?.value}</Text>}
+    {existing && <Text role="status">已存在：{existing.value}</Text>}
     <List hasDividers density="spacious">{items.map((child) => <ListItem key={child.id} id={`${id}-${child.id}`} tabIndex={-1}
-      isSelected={existingId === child.id} label={child.value}
+      isSelected={existing?.id === child.id} label={child.value}
       onClick={!isReadOnly && group.onSave ? () => onEdit(child.id) : undefined} />)}</List>
     {!items.length && <Text>{keyword ? '沒有符合的資料。' : '尚無資料。'}</Text>}
   </VStack>;
