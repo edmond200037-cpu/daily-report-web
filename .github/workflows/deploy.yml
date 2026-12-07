@@ -41,6 +41,8 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+          # 產物須保留超過 production-database 最長 30 天的人工核准等待期。
+          retention-days: 31
   # 不含任何 secret：只把這次推送會動到的 migration 列在執行摘要，讓核准者在按下核准前看得到。
   migration-review:
     needs: build

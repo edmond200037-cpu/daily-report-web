@@ -67,6 +67,8 @@ Supabase 會把新函式的 EXECUTE 直接授權給 `anon` 與 `authenticated`�
 - `migration-review` 不含任何 secret，只在該次執行的「Summary」頁列出這次推送動到哪些 `supabase/migrations/` 檔案。核准前先看這份清單與檔案內容。
 - `database-deploy` 只會在 `main` 執行；從其他分支手動觸發時，資料庫與 Pages 發布都會被略過。
 - 前端要等 `database-deploy` 成功才會發布，所以未核准或被拒絕時，網站不會更新。
+- Pages 產物保留 31 天，長於核准等待上限；核准後即可發布。
+- 不要對舊的失敗執行按「Re-run failed jobs」只重跑 deploy：產物可能已過期；改用 workflow_dispatch 或重新推送，讓整條流程重建。同一時間只會有一個執行在等核准，較舊的待核准執行若不再需要請直接拒絕。
 
 **一次性的 GitHub 設定**（無法由 repo 檔案設定，需在 Settings → Environments → `production-database`）：
 
