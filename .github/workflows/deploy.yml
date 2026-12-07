@@ -28,6 +28,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+        id: test
       - run: npm run build
         env:
           BASE_PATH: ./
@@ -38,11 +39,17 @@ jobs:
           # 請在 GitHub repository Actions secrets 設定這兩個值。
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-          # 產物須保留超過 production-database 最長 30 天的人工核准等待期。
-          retention-days: 31
+      - name: 建置檢查摘要
+        if: always()
+        env:
+          TEST_OUTCOME: ${{ steps.test.outcome }}
+        run: |
+          {
+            echo '## 核准前建置檢查'
+            echo "Commit: $GITHUB_SHA"
+            echo "Node: $(node -v)"
+            echo "Tests: $TEST_OUTCOME"
+          } >> "$GITHUB_STEP_SUMMARY"
   # 不含任何 secret：只把這次推送會動到的 migration 列在執行摘要，讓核准者在按下核准前看得到。
   migration-review:
     needs: build
@@ -77,25 +84,47 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
   # 正式資料庫只由 main 發布，且 production-database environment 必須設定 Required reviewers
   # （核准前不會取得任何資料庫 secret）。從其他分支手動觸發時整個後半段會被略過。
-  database-deploy:
+  release:
     needs: [build, migration-review]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
     environment: production-database
+    outputs:
+      artifact_id: ${{ steps.pages.outputs.artifact_id }}
     steps:
       - uses: actions/checkout@v4
+      - name: 確認發布 commit
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo '::error::Checkout commit 與 GITHUB_SHA 不符；停止發布，未修改資料庫。'
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
+      - name: 核准後官方建置
+        run: |
+          npm run build
+          test -f dist/index.html
+        env:
+          BASE_PATH: /daily-report-web/
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - uses: actions/upload-pages-artifact@v3
+        id: pages
+        with:
+          path: dist
+          # 產物在核准後才建立；7 天僅供重跑 deploy job。
+          retention-days: 7
+      - run: npm ci --prefix scripts/db-tests
       - uses: supabase/setup-cli@v1
         with:
           version: 2.119.0
-      - run: npm ci
-      - run: npm ci --prefix scripts/db-tests
       - run: node scripts/deploy-database.mjs
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -110,8 +139,55 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    needs: [build, database-deploy]
+    needs: release
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      actions: read
     steps:
+      - name: 確認 Pages 產物
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.release.outputs.artifact_id }}
+        run: |
+          recovery='產物不存在或已過期：請對此執行按 Re-run all jobs（或對同一 commit 重新 workflow_dispatch），會在核准後重新建置；資料庫 migration 已套用者會被略過。'
+          if ! artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100") ||
+             ! artifact=$(jq -ce --arg id "$ARTIFACT_ID" '.artifacts[] | select(.name == "github-pages" and .expired == false and (.id | tostring) == $id)' <<< "$artifacts"); then
+            echo "::error::$recovery"
+            echo "$recovery" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          jq -r '"Pages artifact: \(.name) | id: \(.id) | expires_at: \(.expires_at)"' <<< "$artifact" >> "$GITHUB_STEP_SUMMARY"
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Pages 發布摘要
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: echo "Pages URL：$PAGE_URL" >> "$GITHUB_STEP_SUMMARY"
+  report:
+    if: always()
+    needs: [database-tests, build, migration-review, release, deploy]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: 發布結果與復原指引
+        shell: bash
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          {
+            echo '| Job | 結果 |'
+            echo '| --- | --- |'
+            jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<< "$NEEDS_JSON"
+            while IFS= read -r job; do
+              case "$job" in
+                database-tests|build) echo '- build/test 失敗：修正後重新推送；未動資料庫。' ;;
+                migration-review) echo '- migration-review 失敗：檢查 Summary 與 git 比對範圍後重新推送；未動資料庫。' ;;
+                release) echo '- release 在官方建置失敗：未動資料庫；修正後重新推送。release 在 migration 失敗：前端未發布；依 summary 的 dry-run 輸出排查，禁止自動回滾；修正後 Re-run failed jobs（db push 依 migration history 略過已套用者）。若 check-sync-api 失敗，先排查契約與設定再重跑。' ;;
+                deploy) echo '- deploy 失敗、產物仍在（7 天內）：Re-run failed jobs，只重跑 deploy，同一 commit、同一產物。產物已過期：Re-run all jobs（需重新核准；重建同一 commit；migration 已套用會略過）。' ;;
+              esac
+            done < <(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' <<< "$NEEDS_JSON")
+            echo '- 有舊的執行卡在等核准：不需要就 Reject，否則較新的推送會一直排隊被取消。'
+          } >> "$GITHUB_STEP_SUMMARY"
