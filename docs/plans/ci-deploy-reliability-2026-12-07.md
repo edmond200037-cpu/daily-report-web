@@ -14,7 +14,7 @@
 
 推測／限制：未證實還有其他事故原因。本修復從流程順序推導可避免「官方建置失敗後才發現 DB 已變更」，尚未以正式 main 執行證明；GitHub Pages／DB 仍非原子交易。
 
-本分支直接建立於 `860c70a8`，未以 `60d9f6a1` 為基底。工作期間查得 main 已指向 `60d9f6a1`（僅 Actions 版本變更）；因此對 main 的 diff 不再重列相同版本升級，對 `860c70a8` 的 diff 則包含兩份 workflow 的版本變更。
+本分支直接建立於 `860c70a8`，未以 `60d9f6a1` 為開工基底。工作期間查得 main 已指向 `60d9f6a1`（僅 Actions 版本變更）；PR 初次因此衝突，GitHub 未啟動 PR workflow。最後以 merge commit `87555610` 整合 main 並保留本次完整流程，整合前後檔案樹相同；因此對 main 的 diff 不再重列相同版本升級，對 `860c70a8` 的 diff 則包含兩份 workflow 的版本變更。
 
 ## 修改前後架構
 
@@ -92,6 +92,10 @@ push main / workflow_dispatch
 | `BASE_PATH=/daily-report-web/ npx -y -p node@22 node node_modules/vite/bin/vite.js build`（PowerShell 以 env 設定） | 0 | 3425 modules、dist/index.html、service-worker.js；有既有 use client／大 chunk／混合動態匯入警告 |
 | `find dist -name '.*'`（Git Bash） | 0 | 無輸出，未發現隱藏檔 |
 | `git diff --check` | 0 | 無空白錯誤 |
+| `npx -y -p node@22 node --check scripts/deploy-database.mjs` | 0 | 腳本語法通過，未連線 DB |
+| `gh pr checks 5 --watch --interval 10` | 初次 1；解決衝突後 0 | 初次無 checks；整合 main 後 database pass，25 秒、50 passed |
+| `gh api repos/edmond200037-cpu/daily-report-web/check-runs/146685766914/annotations` | 0 | 0 annotations |
+| `gh run view 47835657710 --log`（只顯示摘要） | 0 | Node.js 20／Node 20／node20 搜尋結果 0；Database behavior checks: 50 passed |
 
 產物模擬只替換 `gh api` 的資料來源，執行 YAML 原始 bash/jq 邏輯，不連 GitHub 或 DB。暫存 JSON／腳本不提交；present（名稱 github-pages、id 123、expired false）exit 0，expired／missing／id mismatch 各 exit 1，且都在 Summary 出現 Re-run all jobs 指引。這證明分支邏輯，不代表實際 Actions 產物服務已驗證。
 
@@ -105,9 +109,11 @@ push main / workflow_dispatch
 | 6 DB 成功但 Pages 失敗 | 保留同次產物，修復後只重跑 deploy | 模擬驗證：產物識別；DB／Pages 非原子仍有風險 | PR fixture 可驗證；真實故障須 main | 同 commit／產物復原、版本落差窗口 |
 | 7 重跑失敗 job | 7 天內重跑 deploy；過期全重跑、重新核准，同 SHA 重建 | 模擬驗證：復原訊息；migration history 冪等沿用原邏輯 | PR 可驗證提示；實際重跑待線上驗證 | needs output 跨重跑、重新核准、略過已套用 migration |
 | 8 多次推送 main 併發 | 保留 pages 序列；舊核准阻塞時 Reject 不再需要的執行 | 本機已驗證：group／cancel-in-progress 契約；佇列規則推導 | PR 契約可驗證；併發須 main | 真實排隊／取代行為與人工 Reject 操作 |
-| 9 Node 20 警告是否消除 | 所用 Actions 與內部依賴不再使用 Node 20 | 本機已驗證：版本契約、官方 release notes；PR database-tests 結果另列下方 | PR 可看 checkout/setup-node v7；release／deploy 必須 main 核准 | release／deploy 與全部傳遞依賴的實際 annotations，待線上驗證 |
+| 9 Node 20 警告是否消除 | 所用 Actions 與內部依賴不再使用 Node 20 | 本機已驗證：版本契約、官方 release notes；PR database-tests 通過且無 Node 20 annotations／log 警告 | PR 可看 checkout/setup-node v7；release／deploy 必須 main 核准 | release／deploy 與全部傳遞依賴的實際 annotations，待線上驗證 |
 
-PR 的 database-tests 執行：推送並開 PR 後以 `gh pr checks --watch` 等待，實際結果與 annotations 會補記；不把本機檢查當作正式部署證明。
+PR：[CI：核准後建置與部署可靠性修復 #5](https://github.com/edmond200037-cpu/daily-report-web/pull/5)，分支 `ci/deploy-reliability`。`gh pr checks 5 --watch --interval 10` 已等待 [47835657710](https://github.com/edmond200037-cpu/daily-report-web/actions/runs/47835657710) 完成，實作整合 commit `87555610` 的 database job 通過（25 秒、50 passed）；check-run 146685766914 的 annotations 為 0，完整 log 的 Node 20 警告關鍵字比對也為 0。這只涵蓋 PR 的 checkout/setup-node 與資料庫測試，不能當作正式 release／deploy 的證明；後續僅補記文件仍會自動觸發 PR checks，最終狀態另於 PR 與交付回報列出。
+
+提交紀錄：`9b366ff0` 核准後建置、`9d3de400` Actions 升級、`134dd932` 契約測試、`2b878dc9` 診斷與復原文件、`87555610` 整合 main；最後的文件驗證紀錄 commit 見 PR。各新提交均含指定 Co-Authored-By。
 
 ## 失敗復原操作
 
