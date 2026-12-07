@@ -107,10 +107,18 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     const focus = vi.fn(); const scrollIntoView = vi.fn();
     vi.stubGlobal('document', { getElementById: () => ({ scrollIntoView, querySelector: () => ({ focus }) }) });
     byLabel(renderGroup(), '搜尋或新增工項').props.onChange('  rc　基礎  ');
-    enter(byLabel(renderGroup(), '搜尋或新增工項'));
+    const tree = renderGroup();
+    expect(tree.find((element) => element.props.role === 'status')?.props.children).toEqual(['已存在：', 'RC 基礎']);
+    expect(byLabel(tree, 'RC 基礎').props.isSelected).toBe(true);
+    expect(tree.some((element) => element.props['data-master-add-popup'] !== undefined)).toBe(false);
+    expect(focus).not.toHaveBeenCalled();
+    enter(byLabel(tree, '搜尋或新增工項'));
     expect(add).not.toHaveBeenCalled();
     expect(renderGroup().some((element) => element.props.role === 'status')).toBe(true);
     expect(focus).toHaveBeenCalledOnce(); expect(scrollIntoView).toHaveBeenCalledOnce();
+    byLabel(renderGroup(), '搜尋或新增工項').props.onChange('RC');
+    expect(renderGroup().some((element) => element.props.role === 'status')).toBe(false);
+    expect(byLabel(renderGroup(), 'RC 基礎').props.isSelected).toBe(false);
     vi.unstubAllGlobals();
   });
   it('組字事件與 keyCode 229 的 Enter 不新增', () => {
@@ -152,7 +160,7 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     expect(byLabel(render(), '土木').props.isOpen).toBe(true);
     expect(byLabel(renderGroup(), '搜尋或新增工項').props.value).toBe('');
   });
-  it('懸浮按鈕與 Enter 共用新增路徑，重複點擊只新增一次並保留詳細頁', async () => {
+  it('新增按鈕與 Enter 共用新增路徑，重複點擊只新增一次並保留詳細頁', async () => {
     const { render, renderGroup, add } = setup();
     const focus = vi.fn();
     byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
@@ -169,7 +177,7 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     expect(byLabel(render(), '土木').props.isOpen).toBe(true);
     expect(byLabel(render(), '改名：土木')).toBeDefined();
   });
-  it('新增浮層位於輸入框後方且共用定位容器，不建立底部新增列', () => {
+  it('新增按鈕位於輸入框後方並占用一般流空間，不建立底部新增列', () => {
     const { render, renderGroup } = setup();
     byLabel(renderGroup(), '搜尋或新增工項').props.onChange('梁筋');
     const tree = renderGroup();
@@ -179,7 +187,10 @@ describe('詳細 Sheet 搜尋新增與導覽', () => {
     const popup = elements(children[1]).find((element) => element.props['data-master-add-popup'] !== undefined)!;
     expect(popup.props['data-master-add-popup']).toBe(true);
     expect(container.props.style.position).toBe('relative');
-    expect(popup.props.style).toMatchObject({ position: 'absolute', insetBlockStart: '100%', insetInline: 0 });
+    expect(popup.props.style.position).toBeUndefined();
+    expect(popup.props.style.insetBlockStart).toBeUndefined();
+    expect(popup.props.style.insetInline).toBeUndefined();
+    expect(popup.props.style.zIndex).toBeUndefined();
     expect(elements(children[1]).some((element) => element.props.label === '新增「梁筋」到工項')).toBe(true);
     expect(byLabel(elements(children[1]), '新增「梁筋」到工項').props.variant).toBe('secondary');
     expect([...render(), ...tree].some((element) => element.props['data-master-add-bar'] !== undefined)).toBe(false);

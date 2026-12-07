@@ -84,6 +84,14 @@ describe('主頁搜尋兼新增父項', () => {
     expect(byLabel(render(), '新增「綁紮」為工種')).toBeDefined();
     input().props.onChange('  '); enter(input()); expect(hooks.trade).not.toHaveBeenCalled();
   });
+  it.each([['trade-tasks', '  rc　基礎 ', 'RC 基礎'], ['materials', ' 混凝土 ', '混凝土']] as const)('%s 同名父項輸入當下提示已存在', (section, query, name) => {
+    const { render, input } = setup(section);
+    input().props.onChange(query);
+    expect(render().find((element) => element.props.role === 'status')?.props.children).toEqual(['已存在：', name]);
+    expect(render().some((element) => element.props['data-master-add-popup'] !== undefined)).toBe(false);
+    input().props.onChange('新值');
+    expect(render().some((element) => element.props.role === 'status')).toBe(false);
+  });
   it('Enter 新增，組字與 keyCode 229 不送出，Escape 保留文字並收起', async () => {
     const { render, input } = setup();
     input().props.onChange('組字工種');
