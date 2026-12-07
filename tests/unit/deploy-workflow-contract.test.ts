@@ -1,0 +1,52 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8').replace(/\r\n/g, '\n');
+const database = readFileSync('.github/workflows/database-tests.yml', 'utf8');
+const jobs = Object.fromEntries(
+  [...deploy.matchAll(/^  ([\w-]+):\n([\s\S]*?)(?=^  [\w-]+:\n|$(?![\s\S]))/gm)]
+    .map((match) => [match[1], match[2]]),
+);
+
+describe('部署工作流程契約', () => {
+  it('使用新版 Actions，同時固定應用程式 Node 與 Supabase CLI', () => {
+    expect(deploy + database).not.toMatch(/actions\/[\w-]+@v4\b|upload-pages-artifact@v3\b|setup-cli@v1\b/);
+    expect([...((deploy + database).matchAll(/node-version: (.+)/g))].map((m) => m[1].trim()))
+      .toEqual(['22', '22', '22']);
+    expect(jobs.release).toContain('version: 2.119.0');
+  });
+
+  it('核准前只檢查，核准後固定 commit 並先建置與上傳才動資料庫', () => {
+    expect(jobs.build).not.toContain('upload-pages-artifact');
+    expect(jobs.build).toContain('steps.test.outcome');
+    expect(jobs.release).toContain('environment: production-database');
+    expect(jobs.release).toContain('git rev-parse HEAD');
+    const release = jobs.release;
+    expect(release.indexOf('npm run build')).toBeLessThan(release.indexOf('upload-pages-artifact@v5'));
+    expect(release.indexOf('upload-pages-artifact@v5')).toBeLessThan(release.indexOf('deploy-database.mjs'));
+    const steps = release.split(/^      - /m);
+    expect(steps.filter((step) => step.includes('SUPABASE_DB_URL'))).toHaveLength(1);
+    expect(steps.find((step) => step.includes('SUPABASE_DB_URL'))).toContain('run: node scripts/deploy-database.mjs');
+    expect(release).toContain('artifact_id: ${{ steps.pages.outputs.artifact_id }}');
+    expect(release).toContain('retention-days: 7');
+  });
+
+  it('部署前比對同一次執行的產物名稱、有效期與 ID', () => {
+    expect(jobs.deploy).toContain('needs: release');
+    expect(jobs.deploy.indexOf('gh api')).toBeLessThan(jobs.deploy.indexOf('actions/deploy-pages@v5'));
+    expect(jobs.deploy).toContain('needs.release.outputs.artifact_id');
+    expect(jobs.deploy).toContain('.name == "github-pages" and .expired == false and (.id | tostring) == $id');
+    expect(jobs.deploy).toContain('Re-run all jobs');
+    expect(jobs.deploy).toContain('actions: read');
+  });
+
+  it('保留單一核准關卡、序列發布與最終結果報告', () => {
+    expect(deploy).toMatch(/concurrency:\n  group: pages\n  cancel-in-progress: false/);
+    expect(Object.values(jobs).filter((job) => job.includes('environment: production-database'))).toHaveLength(1);
+    expect(jobs.report).toContain('if: always()');
+    expect(jobs.report).toContain('needs: [database-tests, build, migration-review, release, deploy]');
+    expect(jobs.report).toContain('permissions: {}');
+    expect(jobs.report).not.toContain('secrets.');
+  });
+});
