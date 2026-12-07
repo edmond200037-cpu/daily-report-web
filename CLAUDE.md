@@ -126,7 +126,7 @@ node scripts/db-behavior-tests.mjs   # 隔離 PostgreSQL 行為測試（見 §7�
 
 ## 7. 發布與部署
 
-- `main` push → GitHub Actions：`database-tests`（PostgreSQL 17）→ `build`（測試 + 兩種 BASE_PATH 建置）→ `migration-review`（只在 Summary 列出這次動到的 migration）→ `database-deploy`（**需在 `production-database` Environment 人工核准**；僅限 `main`；Supabase CLI 2.119.0：history 預檢、migration、`check-sync-api`）→ `deploy`（GitHub Pages）。**任一失敗或未核准即停止前端發布。** 設定步驟見 `supabase/README.md`。
+- `main` push → GitHub Actions：`database-tests`（PostgreSQL 17）→ `build`（測試 + 兩種 BASE_PATH 檢查，不上傳產物）→ `migration-review`（Summary 列出 migration）→ `release`（**唯一 `production-database` 人工核准**；僅限 `main`；同一 commit 官方建置、上傳 7 天產物，再以 Supabase CLI 2.119.0 做 history 預檢、migration、`check-sync-api`）→ `deploy`（核對產物 ID／有效期後發布 GitHub Pages）→ `report`（always 彙整）。**任一失敗或未核准即停止前端發布。** 設定步驟見 `supabase/README.md`。
 - `.githooks/pre-push` 會跑 `npm run check:release`；hook 不隨 clone 啟用，新 checkout 要 `npm run hooks:install`。
 - Secrets（`SUPABASE_DB_URL`、`SUPABASE_SYNC_CHECK_*`、`VITE_SUPABASE_*`）只存在 GitHub Secrets／本機 `.env.local`。檢查帳號只對指定驗收工地寫入，**不用真實工作資料做寫入測試**。
 - 推送成功後仍要確認 Actions 的 deploy 真的成功；本機 hook 通過不代表線上已發布。
