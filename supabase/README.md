@@ -69,9 +69,9 @@ Supabase 會把新函式的 EXECUTE 直接授權給 `anon` 與 `authenticated`�
 - 前端要等 `release` 成功才會發布，所以未核准或被拒絕時，網站不會更新。
 - build/test 失敗：修正後重新推送；未動資料庫。
 - release 在官方建置失敗：未動資料庫；修正後重新推送。
-- release 在 migration 失敗：前端未發布；依 summary 的 dry-run 輸出排查，禁止自動回滾；修正後 Re-run failed jobs（db push 依 migration history 略過已套用者）。
+- release 在 migration 失敗：前端未發布；依 summary 的 dry-run 輸出排查，禁止自動回滾；修正後 Re-run failed jobs（db push 依 migration history 略過已套用者）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。
 - deploy 失敗、產物仍在（7 天內）：Re-run failed jobs，只重跑 deploy，同一 commit、同一產物。
-- 產物已過期：Re-run all jobs（需重新核准；重建同一 commit；migration 已套用會略過）。手動 workflow_dispatch 必須確認仍指向同一 commit。
+- 產物已過期：Re-run all jobs（需重新核准；重建同一 commit；migration 已套用會略過）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。手動 workflow_dispatch 必須確認仍指向同一 commit。
 - 有舊的執行卡在等核准：不需要就 Reject，否則較新的推送會一直排隊被取消。完整診斷與驗證限制見 [部署可靠性計畫](../docs/plans/ci-deploy-reliability-2026-12-07.md)。
 
 **一次性的 GitHub 設定**（無法由 repo 檔案設定，需在 Settings → Environments → `production-database`）：

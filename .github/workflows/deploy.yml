@@ -185,8 +185,8 @@ jobs:
               case "$job" in
                 database-tests|build) echo '- build/test 失敗：修正後重新推送；未動資料庫。' ;;
                 migration-review) echo '- migration-review 失敗：檢查 Summary 與 git 比對範圍後重新推送；未動資料庫。' ;;
-                release) echo '- release 在官方建置失敗：未動資料庫；修正後重新推送。release 在 migration 失敗：前端未發布；依 summary 的 dry-run 輸出排查，禁止自動回滾；修正後 Re-run failed jobs（db push 依 migration history 略過已套用者）。若 check-sync-api 失敗，先排查契約與設定再重跑。' ;;
-                deploy) echo '- deploy 失敗、產物仍在（7 天內）：Re-run failed jobs，只重跑 deploy，同一 commit、同一產物。產物已過期：Re-run all jobs（需重新核准；重建同一 commit；migration 已套用會略過）。' ;;
+                release) echo '- release 在官方建置失敗：未動資料庫；修正後重新推送。release 在 migration 失敗：前端未發布；依 summary 的 dry-run 輸出排查，禁止自動回滾；修正後 Re-run failed jobs（db push 依 migration history 略過已套用者）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。若 check-sync-api 失敗，先排查契約與設定再重跑。' ;;
+                deploy) echo '- deploy 失敗、產物仍在（7 天內）：Re-run failed jobs，只重跑 deploy，同一 commit、同一產物。產物已過期：Re-run all jobs（需重新核准；重建同一 commit；migration 已套用會略過）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。' ;;
               esac
             done < <(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' <<< "$NEEDS_JSON")
             echo '- 有舊的執行卡在等核准：不需要就 Reject，否則較新的推送會一直排隊被取消。'

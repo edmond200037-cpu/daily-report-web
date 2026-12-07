@@ -107,7 +107,7 @@ push main / workflow_dispatch
 | 4 網站建置失敗 | build 失敗或 release 官方建置失敗，均未動 DB | 本機已驗證：建置／上傳先於 DB 的契約；失敗分支依順序推導 | PR 契約可驗證；runner 故障待線上驗證 | 官方建置失敗時無 DB 步驟執行 |
 | 5 資料庫部署失敗 | 不發布前端，保留已遮蔽 dry-run 摘要，禁止自動回滾 | 本機已驗證：依賴契約與程式檢視；未製造 DB 故障 | PR 靜態可驗證；實際 DB 行為待線上驗證 | 預檢／dry-run／push 錯誤與遮蔽摘要 |
 | 6 DB 成功但 Pages 失敗 | 保留同次產物，修復後只重跑 deploy | 模擬驗證：產物識別；DB／Pages 非原子仍有風險 | PR fixture 可驗證；真實故障須 main | 同 commit／產物復原、版本落差窗口 |
-| 7 重跑失敗 job | 7 天內重跑 deploy；過期全重跑、重新核准，同 SHA 重建 | 模擬驗證：復原訊息；migration history 冪等沿用原邏輯 | PR 可驗證提示；實際重跑待線上驗證 | needs output 跨重跑、重新核准、略過已套用 migration |
+| 7 重跑失敗 job | 7 天內重跑 deploy；過期全重跑、重新核准，同 SHA 重建 | 模擬驗證：復原訊息；migration history 冪等沿用原邏輯 | PR 可驗證提示；實際重跑待線上驗證 | needs output 跨重跑、重新核准、略過已套用 migration、409／Multiple artifacts 及 workflow_dispatch 新執行備援，待線上驗證 |
 | 8 多次推送 main 併發 | 保留 pages 序列；舊核准阻塞時 Reject 不再需要的執行 | 本機已驗證：group／cancel-in-progress 契約；佇列規則推導 | PR 契約可驗證；併發須 main | 真實排隊／取代行為與人工 Reject 操作 |
 | 9 Node 20 警告是否消除 | 所用 Actions 與內部依賴不再使用 Node 20 | 本機已驗證：版本契約、官方 release notes；PR database-tests 通過且無 Node 20 annotations／log 警告 | PR 可看 checkout/setup-node v7；release／deploy 必須 main 核准 | release／deploy 與全部傳遞依賴的實際 annotations，待線上驗證 |
 
@@ -119,9 +119,9 @@ PR：[CI：核准後建置與部署可靠性修復 #5](https://github.com/edmond
 
 - build/test 失敗：修正後重新推送；未動資料庫。
 - release 在官方建置失敗：未動資料庫；修正後重新推送。
-- release 在 migration 失敗：前端未發布；依 summary 的 dry-run 輸出排查，禁止自動回滾；修正後 Re-run failed jobs（db push 依 migration history 略過已套用者）。若 API 檢查失敗，先核對契約／帳號設定，再重跑；DB 可能已成功。
+- release 在 migration 失敗：前端未發布；依 summary 的 dry-run 輸出排查，禁止自動回滾；修正後 Re-run failed jobs（db push 依 migration history 略過已套用者）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。若 API 檢查失敗，先核對契約／帳號設定，再重跑；DB 可能已成功。
 - deploy 失敗、產物仍在（7 天內）：Re-run failed jobs，只重跑 deploy，同一 commit、同一產物。
-- 產物已過期：Re-run all jobs（需重新核准；重建同一 commit；migration 已套用會略過）。部署前檢查的原文：
+- 產物已過期：Re-run all jobs（需重新核准；重建同一 commit；migration 已套用會略過）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。部署前檢查的原文：
 
   > 產物不存在或已過期：請對此執行按 Re-run all jobs（或對同一 commit 重新 workflow_dispatch），會在核准後重新建置；資料庫 migration 已套用者會被略過。
 
@@ -136,7 +136,7 @@ PR：[CI：核准後建置與部署可靠性修復 #5](https://github.com/edmond
 - DB 與 Pages 無跨服務交易。DB push 或 API 檢查後 Pages 失敗仍有版本差，必須採向前修復；不可自動回滾 migration。
 - release 上限 20 分鐘；依賴安裝、建置或外部服務過慢仍可能逾時。這個上限不延長 GitHub 的核准等待上限。
 - 同一 commit 重建仍可能使用不同 npm registry／可移動 Action major tag；鎖檔與固定 CLI 降低漂移，未宣稱逐位元重現。
-- 產物上傳後 DB 失敗再重跑 release 會重新上傳同名產物；GitHub 實際替換與部署行為待線上驗證。
+- 已確認：產物上傳後 DB 失敗再重跑 release，upload-artifact v4+ 同名上傳可能回 409；[deploy-pages v5 的 getArtifactMetadata 原始碼](https://github.com/actions/deploy-pages/blob/v5/src/internal/api-client.js#L79-L91) 會在同一次執行找到多於一個同名 github-pages 產物時直接拋出 Multiple artifacts 錯誤，並非自動挑選或替換。上述條件的實際重現與 workflow_dispatch 新執行備援仍待線上驗證。
 - 環境 Required reviewers 與 github-pages 保護規則屬遠端設定；若 github-pages 原已另設 reviewer，仍需管理者檢視，程式未新增第二個 production-database gate。
 - SC2016 是既有 migration-review 的 ShellCheck 提示，因明定該 job 只升版本而保留；正式完整部署、過期後復原、併發及 release/deploy Node 20 annotations 都待線上驗證。
 
