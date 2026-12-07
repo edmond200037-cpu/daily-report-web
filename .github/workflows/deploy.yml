@@ -21,8 +21,8 @@ jobs:
     needs: database-tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -57,7 +57,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 100
       - name: 列出待核准的資料庫變更
@@ -95,14 +95,14 @@ jobs:
     outputs:
       artifact_id: ${{ steps.pages.outputs.artifact_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: 確認發布 commit
         run: |
           if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
             echo '::error::Checkout commit 與 GITHUB_SHA 不符；停止發布，未修改資料庫。'
             exit 1
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -115,14 +115,14 @@ jobs:
           BASE_PATH: /daily-report-web/
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         id: pages
         with:
           path: dist
           # 產物在核准後才建立；7 天僅供重跑 deploy job。
           retention-days: 7
       - run: npm ci --prefix scripts/db-tests
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v3
         with:
           version: 2.119.0
       - run: node scripts/deploy-database.mjs
@@ -161,7 +161,7 @@ jobs:
           fi
           jq -r '"Pages artifact: \(.name) | id: \(.id) | expires_at: \(.expires_at)"' <<< "$artifact" >> "$GITHUB_STEP_SUMMARY"
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       - name: Pages 發布摘要
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
