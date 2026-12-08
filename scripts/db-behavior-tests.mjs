@@ -164,6 +164,24 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
       const { rows } = await admin.query('select payload from public.daily_drafts where site_id=$1 and report_date=$2', [site, '2026-10-05']);
       assert.deepEqual(new Set(rows[0].payload.tradeSections.map(row => row.id)), new Set([a, b]));
     });
+    await check('editor upserts and sets safety card holders in the daily payload', async () => {
+      const id = randomUUID(), date = '2026-12-08';
+      const payload = async () => (await admin.query('select payload from public.daily_drafts where site_id=$1 and report_date=$2', [site, date])).rows[0].payload;
+      const entry = { ...trade(id), status: 'complete', safetyCardHolders: '1' };
+      assert.equal((await daily(sessions.editor, date, [upsert('tradeSections', entry)])).status, 'applied');
+      assert.deepEqual((await payload()).tradeSections, [entry]);
+      assert.equal((await daily(sessions.editor, date, [{ op: 'set', collection: 'tradeSections', id, field: 'safetyCardHolders', value: '0' }])).status, 'applied');
+      assert.deepEqual((await payload()).tradeSections, [{ ...entry, safetyCardHolders: '0' }]);
+    });
+    await check('unknown trade fields are still rejected for upsert and set', async () => {
+      const id = randomUUID(), date = '2026-12-09';
+      await daily(sessions.editor, date, [upsert('tradeSections', trade(id))]);
+      const payload = async () => (await admin.query('select payload from public.daily_drafts where site_id=$1 and report_date=$2', [site, date])).rows[0].payload;
+      const before = await payload();
+      await denied(() => daily(sessions.editor, date, [upsert('tradeSections', { ...trade(id), unknownSafetyField: '1' })]), '22023');
+      await denied(() => daily(sessions.editor, date, [{ op: 'set', collection: 'tradeSections', id, field: 'unknownSafetyField', value: '1' }]), '22023');
+      assert.deepEqual(await payload(), before);
+    });
     await check('first water patches from two connections both survive', async () => {
       const a = { id: randomUUID(), name: 'A井', normalizedName: 'a井', sortOrder: 0 }, b = { id: randomUUID(), name: 'B井', normalizedName: 'b井', sortOrder: 1 };
       const results = await concurrent([{ client: sessions.owner, run: () => water(sessions.owner, [upsert('points', a)]) }, { client: sessions.editor, run: () => water(sessions.editor, [upsert('points', b)]) }]);
