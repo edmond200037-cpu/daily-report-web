@@ -550,6 +550,16 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
           }
         />
       </Grid>
+      <TextInput
+        label="職安卡取得人數"
+        description="空白＝未調查"
+        size="lg"
+        inputMode="numeric"
+        data-daily-field="safetyCardHolders"
+        value={trade.safetyCardHolders ?? ''}
+        isDisabled={locked()}
+        onChange={(value) => change(() => appState.daily.updateSafetyCardHolders(trade.id, value))}
+      />
       <Typeahead
         key={epoch}
         ref={composerInput}

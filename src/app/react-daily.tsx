@@ -19,6 +19,7 @@ import { selectDailySite } from '../daily/views/daily-entry';
 import { handleDailyAction } from '../daily/views/daily-events';
 import { isReadOnlySite } from './sync-runtime';
 import { formatDailyReport } from '../daily/daily-formatter';
+import { formatSafetyCardReport, safetyCardIssues } from '../daily/safety-card-formatter';
 import { validateTrade, validateWorkerCount } from '../daily/daily-validator';
 import { formatDate } from '../format/date-format';
 import { notifyReact } from './react-store';
@@ -26,10 +27,11 @@ import { dailySyncLabel } from '../daily/views/daily-view';
 import { duplicateVendorTradeIds, groupOutputTrades } from '../daily/daily-output-model';
 
 // The legacy dispatcher changes its button text. Keep that DOM outside React ownership.
-async function dispatchDailyAction(action: string, id?: string): Promise<void> {
+async function dispatchDailyAction(action: string, id?: string, field?: string): Promise<void> {
   const command = document.createElement('button');
   command.dataset.dailyAction = action;
   if (id) command.dataset.id = id;
+  if (field) command.dataset.field = field;
   await handleDailyAction(command, command);
   notifyReact();
 }
@@ -91,6 +93,8 @@ export function DailyReview() {
   const complete = report.tradeSections.length - drafts.length;
   const locked = appState.workspaceSwitching || appState.dateSwitching;
   const unavailable = Boolean(drafts.length || appState.contactEditor);
+  const safetyIssues = safetyCardIssues(report);
+  const safetyPreview = formatSafetyCardReport(report);
   const changeOpen = (value: boolean) => { if (value) finalFocusRef.current = null; setOpen(value); appState.dailyPreviewOpen = value; };
   return <VStack paddingBlock={2} paddingInline={4}>
     <HStack gap={3} vAlign="center">
@@ -112,9 +116,22 @@ export function DailyReview() {
         {duplicateVendorTradeIds(report).size > 0 && <Text>同一工種存在重複廠商施工卡；預覽保留原內容，但不能定稿。</Text>}
         {groupOutputTrades(report, false).some((group) => new Set(group.sections.map((trade) => trade.tradeNameSnapshot.trim())).size > 1) && <Text>同一工種的名稱快照不一致；預覽採最前施工卡名稱。</Text>}
         <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{formatDailyReport(report) || '填寫施工紀錄後，這裡會顯示日報預覽。'}</pre>
+        <Heading level={3}>職安卡</Heading>
+        <List hasDividers>{safetyIssues.map((issue) => {
+          const trade = report.tradeSections.find((entry) => entry.id === issue.tradeId)!;
+          return <ListItem key={trade.id} label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot}`}
+            description={issue.message}
+            endContent={<Button label="填寫" data-daily-action="fix-entry" data-id={trade.id} data-field="safetyCardHolders" size="lg" isDisabled={locked || isReadOnlySite()} clickAction={async () => {
+              await dispatchDailyAction('fix-entry', trade.id, 'safetyCardHolders');
+              finalFocusRef.current = app.querySelector<HTMLElement>(`[data-trade-editor="${CSS.escape(trade.id)}"] [data-daily-field="safetyCardHolders"]`);
+              changeOpen(false);
+            }} />} />;
+        })}</List>
+        <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{safetyPreview || '尚無職安卡資料'}</pre>
         <Button label="查看近 7 天" href="#daily/history" size="lg" />
       </VStack></LayoutContent>} footer={<LayoutFooter hasDivider padding={4} label="預覽固定操作"><VStack gap={2}>
         <Button label="複製日報文字" size="lg" isDisabled={unavailable || !complete || locked} clickAction={() => dispatchDailyAction('copy')} data-daily-action="copy" />
+        <Button label="複製職安卡" size="lg" isDisabled={!safetyPreview || safetyIssues.some((issue) => issue.kind === 'invalid') || locked} clickAction={() => dispatchDailyAction('copy-safety-card')} data-daily-action="copy-safety-card" />
         <Button label="定稿並複製（草稿保留）" size="lg" variant="primary" data-daily-action="finalize" isDisabled={unavailable || !complete || locked || isReadOnlySite()}
           clickAction={() => dispatchDailyAction('finalize')} />
         <output className="daily-output__feedback">{appState.dailyCopyFeedback}</output>
