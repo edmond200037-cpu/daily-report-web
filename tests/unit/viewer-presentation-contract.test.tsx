@@ -55,7 +55,7 @@ describe('檢視者呈現契約', () => {
     expect(html).not.toContain(notice);
     expect(html).toContain('data-daily-add-bar');
     expect(html).toContain('data-daily-action="finalize"');
-    expect(html).toContain('刪除施工紀錄');
+    expect(html).not.toContain('刪除施工紀錄');
     expect(html).toContain('data-astryx-list-reorder');
   });
   it.each(['entry', 'history', 'import'])('水位 viewer 在 %s 模式保留量測與輸出，隱藏寫入控制', (mode) => {

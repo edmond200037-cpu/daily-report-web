@@ -133,11 +133,7 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
     [appState.dailyLocations],
   );
   const rowRef = useRef<HTMLElement | null>(null);
-  const anchorRef = useRef<((el: HTMLElement | null) => void) | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const handleRef = useRef<HTMLElement | null>(null);
-  // A pointer tap on the reorder handle opens the item menu; keyboard (detail 0), drags and long holds stay with Astryx's reorder.
+  // A pointer tap toggles details; keyboard (detail 0), drags and long holds stay with Astryx's reorder.
   useEffect(() => {
     const li = rowRef.current?.closest('li');
     if (!li) return;
@@ -148,38 +144,8 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
       handle.style.minWidth = 'var(--spacing-12)';
       handle.style.minHeight = 'var(--spacing-12)';
     }
-    return interceptHandleTap(li, (handle) => {
-      handleRef.current = handle;
-      // Phones get a bottom sheet with big buttons; desktop keeps the popover next to the handle.
-      if (window.matchMedia('(pointer: coarse)').matches) setSheetOpen(true);
-      else {
-        anchorRef.current?.(handle);
-        setMenuOpen(true);
-      }
-    });
+    return interceptHandleTap(li, () => setDetails((open) => !open));
   }, []);
-  const removeWork = () => {
-    const restore = appState.daily.removeWorkItemForUndo(trade.id, work.id);
-    if (!restore) return;
-    notifyReact();
-    void save();
-    const dismiss = showToast({
-      body: '已刪除工項',
-      autoHideDuration: 6000,
-      endContent: (
-        <Button
-          label="復原"
-          size="lg"
-          onClick={() => {
-            if (locked()) return;
-            restore();
-            dismiss();
-            void save();
-          }}
-        />
-      ),
-    });
-  };
   return (
     <VStack gap={2} data-work={work.id} ref={rowRef}>
       <HStack gap={1} vAlign="center">
@@ -198,49 +164,6 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
           }
         />
       </HStack>
-      <DropdownMenu
-        isMenuOpen={menuOpen}
-        onOpenChange={setMenuOpen}
-        placement="start"
-        renderTrigger={({ ref }) => {
-          anchorRef.current = ref;
-          return null;
-        }}
-        items={[
-          { label: '位置、樓層與備註', onClick: () => setDetails(!details) },
-          { label: '刪除工項', variant: 'destructive', isDisabled: locked(), onClick: removeWork },
-        ]}
-      />
-      <BottomSheet
-        isOpen={sheetOpen}
-        onOpenChange={setSheetOpen}
-        label="工項功能"
-        height="hug"
-        finalFocusRef={handleRef}
-      >
-        <VStack gap={2}>
-          <Button
-            label="位置、樓層與備註"
-            size="lg"
-            width="100%"
-            onClick={() => {
-              setSheetOpen(false);
-              setDetails(!details);
-            }}
-          />
-          <Button
-            label="刪除工項"
-            size="lg"
-            width="100%"
-            variant="destructive"
-            isDisabled={locked()}
-            onClick={() => {
-              setSheetOpen(false);
-              removeWork();
-            }}
-          />
-        </VStack>
-      </BottomSheet>
       {details && (
         <VStack gap={2}>
           <TextInput
@@ -394,6 +317,41 @@ function TradeEntryPreview({ trade }: { trade: TradeSection }) {
 }
 
 function TradeEditor({ trade }: { trade: TradeSection }) {
+  const showToast = useToast();
+  const removeWork = (workId: string) => {
+    if (locked()) return;
+    const restore = appState.daily.removeWorkItemForUndo(trade.id, workId);
+    if (!restore) return;
+    notifyReact();
+    void save();
+    const dismiss = showToast({
+      body: '已刪除工項',
+      autoHideDuration: 6000,
+      endContent: (
+        <Button
+          label="復原"
+          size="lg"
+          onClick={() => {
+            if (locked()) return;
+            restore();
+            dismiss();
+            void save();
+          }}
+        />
+      ),
+    });
+  };
+  const swipe = createSwipe({
+    trailing: [
+      {
+        id: 'delete',
+        label: '刪除',
+        variant: 'destructive',
+        isDisabled: locked(),
+        onActivate: ({ itemKey }) => removeWork(String(itemKey)),
+      },
+    ],
+  });
   const [epoch, setEpoch] = useState(0);
   const [query, setQuery] = useState(
     () => new Map(snapshotWorkDrafts()).get(trade.id) ?? '',
@@ -606,6 +564,8 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
           <ListItem
             key={work.id}
             itemKey={work.id}
+            swipe={swipe}
+            isDisabled={locked()}
             label={<WorkEditor trade={trade} work={work} />}
           />
         ))}
@@ -1179,7 +1139,6 @@ export function DailyInputs() {
         </Grid></VStack>}>
         {editingTrade && <VStack gap={4}>
           <TradeEditor key={editingTrade.id} trade={editingTrade} />
-          <Button label="刪除施工紀錄" size="lg" variant="destructive" isDisabled={locked()} onClick={() => { void remove('trade', editingTrade.id); }} />
         </VStack>}
       </EditorSheet>
       <EditorSheet label="進料" isOpen={Boolean(appState.materialEditor)} onClose={cancelMaterial}

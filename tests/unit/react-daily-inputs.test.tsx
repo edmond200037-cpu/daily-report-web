@@ -38,6 +38,27 @@ function editors() {
 }
 
 describe('React 日報輸入區', () => {
+  it('工項使用左滑刪除及原生排序，施工面板不再重複刪除入口', () => {
+    const trade = editors();
+    const html = renderToStaticMarkup(<DailyInputs />);
+    const sheet = html.split('aria-label="施工紀錄面板"')[1].split('aria-label="進料面板"')[0];
+    const source = readFileSync(new URL('../../src/app/react-daily-inputs.tsx', import.meta.url), 'utf8');
+    const editor = source.split('function TradeEditor(')[1].split('function MaterialEditor(')[0];
+    expect(editor).toMatch(/itemKey=\{work.id\}\s+swipe=\{swipe\}\s+isDisabled=\{locked\(\)\}/);
+    expect(editor).toContain('removeWorkItemForUndo(trade.id, workId)');
+    expect(editor).toContain('if (locked()) return;');
+    expect(editor).toContain('isDisabled: locked()');
+    expect(editor).toContain('autoHideDuration: 6000');
+    expect(editor).toContain('label="復原"');
+    expect(sheet).toContain(`data-inline-work="${trade.workItems[0].id}"`);
+    expect(sheet).toContain('data-astryx-list-reorder');
+    for (const text of ['刪除施工紀錄', '刪除工項', '工項功能', '位置、樓層與備註']) expect(sheet).not.toContain(text);
+    expect(source).toContain('interceptHandleTap(li, () => setDetails((open) => !open))');
+    const workEditor = source.split('function WorkEditor(')[1].split('function EntryPreview(')[0];
+    expect(workEditor).not.toContain('DropdownMenu');
+    expect(workEditor).not.toContain('BottomSheet');
+  });
+
   it('四區依工作順序呈現，新增動作在工具列', () => {
     const html = dailyMarkup();
     expect(
