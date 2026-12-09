@@ -7,6 +7,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { HStack } from '@astryxdesign/core/HStack';
+import { RenameSiteSheet } from '../account/rename-site-sheet';
 import type { AccountPageState } from '../account/account-view';
 import type { ConflictReview } from '../sync/conflict-review';
 import { appState } from './state';
@@ -25,7 +27,7 @@ export function SharedSiteContent({ state }: { state: AccountPageState }) {
   return <VStack gap={4}>
     <Text>登入帳號：{user.email ?? user.id}</Text>{action('登出', 'sign-out')}
     <Heading level={2}>我的工地</Heading>
-    <List hasDividers>{state.sites.map((site) => <ListItem key={site.id} label={<VStack gap={2}><Text>{site.name}｜{roleLabel(site.role)}{site.id === state.activeSiteId ? ' · 目前使用' : ''}</Text><Text>加入碼：<code>{site.joinCode}</code></Text>{action(`複製 ${site.name} 加入碼`, 'copy-join-code', { 'data-site-id': site.id })}{action(site.id === state.activeSiteId ? '使用中' : '切換', 'select-site', { 'data-site-id': site.id }, site.id === state.activeSiteId)}</VStack>} />)}</List>
+    <List hasDividers>{state.sites.map((site) => <ListItem key={site.id} label={<VStack gap={2}><Text>{site.name}｜{roleLabel(site.role)}{site.id === state.activeSiteId ? ' · 目前使用' : ''}</Text><Text>加入碼：<code>{site.joinCode}</code></Text>{action(`複製 ${site.name} 加入碼`, 'copy-join-code', { 'data-site-id': site.id })}<HStack gap={2}>{action(site.id === state.activeSiteId ? '使用中' : '切換', 'select-site', { 'data-site-id': site.id }, site.id === state.activeSiteId)}{site.role === 'owner' && <RenameSiteSheet site={site} isDisabled={appState.accountActionBusy} />}</HStack></VStack>} />)}</List>
     {!state.sites.length && <Text>目前還沒有可使用的工地。</Text>}
     <Heading level={2}>加入或建立工地</Heading><AccountForm kind="request-join" /><AccountForm kind="create-site" />
     {state.sites.filter((site) => site.role === 'owner').map((site) => <VStack key={site.id} gap={3} as="section" id={`account-admin-${site.id}`}>

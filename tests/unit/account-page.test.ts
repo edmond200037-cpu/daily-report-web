@@ -82,6 +82,11 @@ describe('共用工地帳號頁', () => {
     expect(html).toContain('data-account-action="copy-join-code" data-site-id="site-1"');
   });
 
+  it.each(['owner', 'editor', 'viewer'] as const)('只有管理員看見共用工地改名入口：%s', (role) => {
+    const html = renderAccountPage({ view: 'account', auth: { enabled: true, session: null, user: { id: 'user-1' } as never }, sites: [{ id: 'site-1', name: '測試工地', joinCode: 'code', role, createdAt: '' }], activeSiteId: 'site-1', pendingCount: 0, requests: [], members: [], feedback: '', error: '' });
+    expect(html.includes('aria-label="改名 測試工地"')).toBe(role === 'owner');
+  });
+
   it('管理員保留申請審核與成員角色操作標記', () => {
     const html = renderAccountPage({ view: 'account',
       auth: { enabled: true, session: null, user: { id: 'owner-1', email: 'owner@example.com' } as never },

@@ -78,6 +78,54 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
     for (const [name, user] of Object.entries(users)) sessions[name] = await login(user);
     sessions.anon = await login(null, 'anon');
 
+    await check('site rename permits owners (administrators), trims and preserves finalized snapshots', async () => {
+      const snapshots = async () => (await admin.query('select * from public.daily_reports order by id')).rows;
+      // A real finalized row proves rename never rewrites stored snapshot/output.
+      const draftId = randomUUID(), reportId = randomUUID();
+      await admin.query("insert into public.daily_drafts(id,site_id,report_date,payload,updated_by) values($1,$2,'2026-10-01','{}',$3)", [draftId, site, users.owner]);
+      await admin.query("insert into public.daily_reports(id,site_id,draft_id,source_revision,report_date,snapshot,output_text,output_fingerprint,template_version,created_by) values($1,$2,$3,1,'2026-10-01',$4,'測試工地 原始定稿','rename-fixture',1,$5)", [reportId, site, draftId, JSON.stringify({ siteNameSnapshot: '測試工地' }), users.owner]);
+      const before = await snapshots();
+      for (const owner of ['owner', 'owner2']) {
+        await rpc(sessions[owner], 'rename_site', [site, ' \t　改名工地　\n ']);
+        for (const member of ['owner', 'owner2', 'editor', 'viewer']) {
+          assert.equal((await sessions[member].query('select name from public.sites where id=$1', [site])).rows[0].name, '改名工地');
+        }
+      }
+      assert.deepEqual(await snapshots(), before);
+      await admin.query('delete from public.daily_reports where id=$1', [reportId]);
+      await admin.query('delete from public.daily_drafts where id=$1', [draftId]);
+    });
+    await check('site rename rejects editor/viewer/non-member/anon and unauthenticated sessions', async () => {
+      for (const member of ['editor', 'viewer', 'outsider', 'removed', 'anon']) await denied(() => rpc(sessions[member], 'rename_site', [site, '不得寫入']));
+      const noLogin = await login(null);
+      await denied(() => rpc(noLogin, 'rename_site', [site, '不得寫入']), '28000');
+      assert.equal((await admin.query('select name from public.sites where id=$1', [site])).rows[0].name, '改名工地');
+    });
+    await check('site rename rejects null, whitespace and overlong names, accepts 100 characters', async () => {
+      for (const name of [null, '', ' \t\n　 ', '名'.repeat(101)]) await denied(() => rpc(sessions.owner, 'rename_site', [site, name]), '22023');
+      await rpc(sessions.owner, 'rename_site', [site, '名'.repeat(100)]);
+      assert.equal((await admin.query('select name from public.sites where id=$1', [site])).rows[0].name, '名'.repeat(100));
+      await rpc(sessions.owner, 'rename_site', [site, '測試工地']);
+    });
+    await check('site rename takes the shared site lock and rechecks revoked management permission', async () => {
+      await admin.query('begin');
+      await admin.query("select pg_advisory_xact_lock(hashtextextended('audit-site:' || $1,0))", [site]);
+      const result = rpc(sessions.owner2, 'rename_site', [site, '不得寫入']).then(() => null, error => error);
+      try {
+        let waiting = false;
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const { rows } = await admin.query("select wait_event from pg_stat_activity where pid=$1", [sessions.owner2.processID]);
+          if (rows[0].wait_event === 'advisory') { waiting = true; break; }
+          await sleep(10);
+        }
+        assert.ok(waiting, 'Rename must wait for the common site lock');
+        await admin.query("update public.site_members set role='viewer' where site_id=$1 and user_id=$2", [site, users.owner2]);
+      } finally { await admin.query('commit'); }
+      assert.equal((await result)?.code, '42501');
+      assert.equal((await admin.query('select name from public.sites where id=$1', [site])).rows[0].name, '測試工地');
+      await admin.query("update public.site_members set role='owner' where site_id=$1 and user_id=$2", [site, users.owner2]);
+    });
+
     await check('deployment preflight refuses unregistered installed schemas', async () => {
       // Isolated PostgreSQL fixtures deliberately do not create Supabase history.
       await assert.rejects(() => checkMigrationHistory(admin), /migration 未登記/);

@@ -26,6 +26,12 @@ try {
     console.log(`PASS Data API contract ${name}`);
   }
   const pull = await client.rpc('pull_site_changes', { p_site_id: siteId, p_cursor: 0, p_limit: 1 });
+  const membership = await client.from('site_members').select('role').eq('site_id', siteId).eq('user_id', login.data.user.id).single();
+  assert.ok(!membership.error, '無法確認改名 API 檢查角色。');
+  // Invalid name: verify PostgREST argument names and permissions without writing.
+  const rename = await client.rpc('rename_site', { p_site_id: siteId, p_new_name: '' });
+  assert.equal(rename.error?.code, membership.data.role === 'owner' ? '22023' : '42501', 'rename_site 未依契約拒絕無效請求；停止發布。');
+  console.log('PASS Data API contract rename_site (invalid input; no write)');
   assert.ok(!pull.error, '變更讀取 API 不可用。');
   console.log('PASS authenticated sync capabilities and pull API; no report payload logged.');
 } finally { await client.auth.signOut({ scope: 'local' }); }
