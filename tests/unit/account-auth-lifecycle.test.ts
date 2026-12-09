@@ -8,11 +8,12 @@ import { get, list, put } from '../../src/data/db.js';
 import { saveDailyDraft, saveMemory } from '../../src/data/daily-repository';
 import { persistActiveMemoryPartition } from '../../src/data/memory-partition';
 import { persistActiveWaterPartition } from '../../src/data/water-partition';
+import { renameSite, listAccessibleSites } from '../../src/data/remote/site-repository';
 
 const auth = vi.hoisted(() => ({ session: null as Session | null, getSession: vi.fn(), signOut: vi.fn() }));
 vi.mock('../../src/data/remote/supabase-client', () => ({ sharedBackendEnabled: () => true, getSupabaseClient: () => ({ auth }) }));
 vi.mock('../../src/sync/context', () => ({ loadActiveSharedScope: async () => auth.session ? { userId: auth.session.user.id, siteId: 'site-a' } : null }));
-vi.mock('../../src/data/remote/site-repository', () => ({ listAccessibleSites: vi.fn(async () => []), listPendingJoinRequests: vi.fn(async () => []), listSiteMembers: vi.fn(async () => []), approveSiteMember: vi.fn(), rejectSiteMember: vi.fn(), updateSiteMemberRole: vi.fn(), removeSiteMember: vi.fn(), createSharedSite: vi.fn(), requestSiteAccess: vi.fn() }));
+vi.mock('../../src/data/remote/site-repository', () => ({ listAccessibleSites: vi.fn(async () => []), listPendingJoinRequests: vi.fn(async () => []), listSiteMembers: vi.fn(async () => []), approveSiteMember: vi.fn(), rejectSiteMember: vi.fn(), updateSiteMemberRole: vi.fn(), removeSiteMember: vi.fn(), createSharedSite: vi.fn(), requestSiteAccess: vi.fn(), renameSite: vi.fn() }));
 vi.mock('../../src/app/react-settings-route', () => ({ mountSettingsPage: vi.fn() }));
 vi.mock('../../src/app/react-confirm', () => ({ confirmAction: vi.fn() }));
 vi.mock('../../src/app/react-store', () => ({ notifyReact: vi.fn() }));
@@ -27,7 +28,7 @@ vi.mock('../../src/main', () => ({ parseRoute: () => ({ module: 'account', page:
 const listeners = new Map<string, (event: unknown) => Promise<void>>();
 vi.stubGlobal('document', { createElement: () => ({ dataset: {}, addEventListener: (name: string, listener: (event: unknown) => Promise<void>) => listeners.set(name, listener) }) });
 const { appState, settingsState } = await import('../../src/app/state');
-const { bindAccountEvents, refreshAccount } = await import('../../src/account/account-controller');
+const { bindAccountEvents, refreshAccount, renameSharedSite } = await import('../../src/account/account-controller');
 bindAccountEvents();
 const sessionFor = (id: string) => ({ user: { id } } as Session);
 const clickSignOut = () => listeners.get('click')!({ target: { closest: () => ({ dataset: { accountAction: 'sign-out' } }) }, stopImmediatePropagation: vi.fn() });
@@ -64,6 +65,28 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('帳號登出生命週期', () => {
+  it('改名成功重新讀取工地清單，失敗保留原名並解除忙碌狀態', async () => {
+    const original = [...appState.accountSites];
+    const failure = new Error('網路失敗');
+    vi.mocked(renameSite).mockRejectedValueOnce(failure);
+    await expect(renameSharedSite('site-a', '新工地')).rejects.toBe(failure);
+    expect(appState.accountSites).toEqual(original);
+    expect(appState.accountActionBusy).toBe(false);
+    vi.mocked(renameSite).mockResolvedValueOnce();
+    vi.mocked(listAccessibleSites).mockResolvedValueOnce([{ ...original[0], name: '新工地' }]);
+    await renameSharedSite('site-a', '新工地');
+    expect(renameSite).toHaveBeenLastCalledWith('site-a', '新工地');
+    expect(listAccessibleSites).toHaveBeenCalledWith('user-a');
+    expect(appState.accountSites[0].name).toBe('新工地');
+    expect(appState.accountActionBusy).toBe(false);
+  });
+
+  it.each(['editor', 'viewer'] as const)('改名拒絕非管理員，沒有送出 RPC：%s', async (role) => {
+    appState.accountSites[0].role = role;
+    await expect(renameSharedSite('site-a', '新工地')).rejects.toThrow('只有工地管理員');
+    expect(renameSite).not.toHaveBeenCalled();
+  });
+
   it('登出成功清除 auth、工地、成員與同步狀態，保留本機分區資料', async () => {
     const localBefore = await Promise.all([get('draft_partitions', `local:${date}`), get('memory_partitions', 'local'), get('water_partitions', 'local')]);
     await clickSignOut();

@@ -1,5 +1,5 @@
 import { loadAuthSnapshot, signInWithGoogle, signOut } from '../auth/auth-service';
-import { listAccessibleSites, listPendingJoinRequests, listSiteMembers, approveSiteMember, rejectSiteMember, updateSiteMemberRole, removeSiteMember, createSharedSite, requestSiteAccess } from '../data/remote/site-repository';
+import { listAccessibleSites, listPendingJoinRequests, listSiteMembers, approveSiteMember, rejectSiteMember, updateSiteMemberRole, removeSiteMember, createSharedSite, requestSiteAccess, renameSite } from '../data/remote/site-repository';
 import { selectActiveSharedSite, loadSharedContext, cacheActiveSiteRole } from '../data/local/shared-context';
 import { mountSettingsPage } from '../app/react-settings-route';
 import { confirmAction } from '../app/react-confirm';
@@ -15,6 +15,26 @@ import { previewSyncRecovery, applySyncRecovery } from '../sync/recovery';
 import { renderApp, parseRoute } from '../main';
 import { appState, type AccountLoadStage, app } from '../app/state';
 import { switchActiveDataPartition, scheduleBackgroundSync, readCloudMemoryEntries, cloudMemorySignature, syncActiveSiteNow, isReadOnlySite } from '../app/sync-runtime';
+export async function renameSharedSite(siteId: string, name: string): Promise<void> {
+  const userId = appState.accountAuth.user?.id;
+  if (!userId || appState.accountSites.find((site) => site.id === siteId)?.role !== 'owner') throw new Error('只有工地管理員可以改名。');
+  if (appState.accountActionBusy) throw new Error('請等待目前操作完成。');
+  appState.accountActionBusy = true;
+  notifyReact();
+  try {
+    await renameSite(siteId, name);
+    if (appState.accountAuth.user?.id !== userId) return;
+    // Use the committed name immediately, then read the authoritative list again.
+    appState.accountSites = appState.accountSites.map((site) => site.id === siteId ? { ...site, name: name.trim() } : site);
+    await refreshAccount();
+    appState.accountFeedback = '工地名稱已更新；其他成員重新載入後會使用新名稱，既有定稿保留原名。';
+    appState.accountError = '';
+  } finally {
+    appState.accountActionBusy = false;
+    notifyReact();
+  }
+}
+
 export async function selectSharedSiteFromWorkspace(siteId: string): Promise<void> {
   if (!appState.accountAuth.user || siteId === appState.accountActiveSiteId || !appState.accountSites.some((site) => site.id === siteId)) return;
   const role = appState.accountSites.find((site) => site.id === siteId)?.role ?? null;

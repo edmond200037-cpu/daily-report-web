@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { appSource } from './helpers/app-source';
 import { describe, expect, it, vi } from 'vitest';
-import { listAccessibleSites, listSiteMembers, mapAccessibleSiteMembershipRows } from '../../src/data/remote/site-repository';
+import { listAccessibleSites, listSiteMembers, mapAccessibleSiteMembershipRows, renameSite } from '../../src/data/remote/site-repository';
 import { getSupabaseClient } from '../../src/data/remote/supabase-client';
 
 vi.mock('../../src/data/remote/supabase-client', () => ({ getSupabaseClient: vi.fn() }));
@@ -9,6 +9,15 @@ vi.mock('../../src/data/remote/supabase-client', () => ({ getSupabaseClient: vi.
 const repository = readFileSync(new URL('../../src/data/remote/site-repository.ts', import.meta.url), 'utf8');
 
 describe('工地清單加入碼查詢', () => {
+  it('改名呼叫具名 RPC 並保留伺服器錯誤供面板顯示', async () => {
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    vi.mocked(getSupabaseClient).mockReturnValue({ rpc } as unknown as ReturnType<typeof getSupabaseClient>);
+    await renameSite('site-1', '　新工地　');
+    expect(rpc).toHaveBeenCalledWith('rename_site', { p_site_id: 'site-1', p_new_name: '新工地' });
+    const failure = { code: '42501', message: 'forbidden' };
+    rpc.mockResolvedValue({ error: failure });
+    await expect(renameSite('site-1', '新工地')).rejects.toBe(failure);
+  });
   it('讀取 sites.join_code 並映射為領域 joinCode', () => {
     expect(repository).toContain("sites!inner(id,name,join_code,created_at)");
     expect(mapAccessibleSiteMembershipRows([{ role: 'viewer', sites: { id: 'site-1', name: '測試工地', join_code: 'a1b2c3d4e5f6', created_at: '2026-09-21T00:00:00Z' } }])).toEqual([

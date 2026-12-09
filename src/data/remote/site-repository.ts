@@ -58,6 +58,11 @@ export async function updateSiteMemberRole(siteId: string, userId: string, role:
   if (error) throw error;
 }
 
+export async function renameSite(siteId: string, name: string): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('rename_site', { p_site_id: siteId, p_new_name: name.trim() });
+  if (error) throw error;
+}
+
 export async function removeSiteMember(siteId: string, userId: string): Promise<void> {
   const { error } = await getSupabaseClient().rpc('remove_site_member', { p_site_id: siteId, p_user_id: userId });
   if (error) throw error;

@@ -26,6 +26,20 @@ describe('日報定稿契約', () => {
     expect(formatDailyReport(report)).toContain('天地六工地');
   });
 
+  it('工地改名後所有角色載入的草稿與輸出使用新名，原快照不變', () => {
+    const original = draft();
+    const finalized = structuredClone(original);
+    const originalOutput = formatDailyReport(finalized);
+    for (const _role of ['owner', 'editor', 'viewer']) {
+      const aligned = withActiveSharedSite(original, { name: '改名後工地' });
+      expect(aligned.siteNameSnapshot).toBe('改名後工地');
+      expect(formatDailyReport(aligned)).toContain('改名後工地');
+    }
+    expect(original.siteNameSnapshot).toBe('測試工地');
+    expect(finalized).toEqual(original);
+    expect(formatDailyReport(finalized)).toBe(originalOutput);
+  });
+
   it('在第 7 個日曆日清除已定稿日報', () => {
     const reference = new Date('2026-08-10T12:00:00+08:00');
     expect(isFinalizedReportExpired('2026-08-03T08:00:00+08:00', reference)).toBe(true);
