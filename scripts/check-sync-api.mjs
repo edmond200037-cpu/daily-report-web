@@ -32,6 +32,15 @@ try {
   const rename = await client.rpc('rename_site', { p_site_id: siteId, p_new_name: '' });
   assert.equal(rename.error?.code, membership.data.role === 'owner' ? '22023' : '42501', 'rename_site 未依契約拒絕無效請求；停止發布。');
   console.log('PASS Data API contract rename_site (invalid input; no write)');
+  const people = await client.rpc('list_site_people', { p_site_id: siteId });
+  if (membership.data.role === 'owner') {
+    assert.ok(!people.error && Array.isArray(people.data), '工地人員 API 不可用；停止發布。');
+    assert.ok(people.data.some(row => row.user_id === login.data.user.id), '工地人員 API 缺少管理員。');
+    assert.ok(people.data.every(row => typeof row.user_id === 'string' && (row.email === null || typeof row.email === 'string')), '工地人員 API 回傳格式不符。');
+  } else {
+    assert.equal(people.error?.code, '42501', '工地人員 API 未限制管理員存取；停止發布。');
+  }
+  console.log('PASS Data API contract list_site_people (read-only; no identities logged)');
   assert.ok(!pull.error, '變更讀取 API 不可用。');
   console.log('PASS authenticated sync capabilities and pull API; no report payload logged.');
 } finally { await client.auth.signOut({ scope: 'local' }); }

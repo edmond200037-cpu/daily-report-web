@@ -56,7 +56,7 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
       const { rows } = await admin.query("select to_regclass('public.sites') as sites"); assert.equal(rows[0].sites, null, 'Database must be empty');
       await admin.query(`
         create role authenticated nologin; create role anon nologin;
-        create schema auth; create schema extensions; create table auth.users(id uuid primary key);
+        create schema auth; create schema extensions; create table auth.users(id uuid primary key, email text);
         create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
         grant usage on schema auth,public to authenticated,anon;
         grant execute on function auth.uid() to authenticated,anon;
@@ -70,13 +70,60 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
       }
       if (repairFile) await admin.query(await readFile(repairFile, 'utf8'));
     }
-    await admin.query('insert into auth.users(id) select unnest($1::uuid[])', [Object.values(users)]);
+    await admin.query('insert into auth.users(id,email) select * from unnest($1::uuid[],$2::text[])', [Object.values(users), Object.keys(users).map(name => `${name}@example.test`)]);
     await admin.query('insert into public.sites(id,name,created_by) values($1,$2,$3),($4,$5,$6)', [site, '測試工地', users.owner, otherSite, '另一工地', users.outsider]);
     for (const [user, role] of [['owner', 'owner'], ['owner2', 'owner'], ['editor', 'editor'], ['viewer', 'viewer']]) await admin.query('insert into public.site_members(site_id,user_id,role) values($1,$2,$3)', [site, users[user], role]);
     await admin.query('insert into public.site_members(site_id,user_id,role) values($1,$2,$3)', [otherSite, users.outsider, 'owner']);
     const sessions = {};
     for (const [name, user] of Object.entries(users)) sessions[name] = await login(user);
     sessions.anon = await login(null, 'anon');
+
+    await check('administrators see unique members and pending applicant emails only for their site', async () => {
+      await admin.query("insert into public.join_requests(site_id,user_id,status) values($1,$2,'pending'),($1,$3,'pending'),($1,$4,'rejected'),($5,$4,'pending')", [site, users.outsider, users.editor, users.removed, otherSite]);
+      try {
+        for (const name of ['owner', 'owner2']) {
+          const { rows } = await sessions[name].query('select * from public.list_site_people($1) order by user_id', [site]);
+          assert.deepEqual(rows, ['owner', 'owner2', 'editor', 'viewer', 'outsider'].map(name => ({ user_id: users[name], email: `${name}@example.test` })));
+        }
+      } finally { await admin.query('delete from public.join_requests where site_id=any($1::uuid[])', [[site, otherSite]]); }
+    });
+    await check('people emails reject editors, viewers, non-members, anon and unauthenticated callers', async () => {
+      for (const name of ['editor', 'viewer', 'outsider', 'removed', 'anon']) {
+        await denied(() => sessions[name].query('select * from public.list_site_people($1)', [site]));
+      }
+      const noLogin = await login(null);
+      await denied(() => noLogin.query('select * from public.list_site_people($1)', [site]));
+      await denied(() => sessions.owner.query('select * from public.list_site_people($1)', [otherSite]));
+      const { rows } = await admin.query("select has_function_privilege('anon','public.list_site_people(uuid)','EXECUTE') as anon_execute, has_function_privilege('authenticated','public.list_site_people(uuid)','EXECUTE') as authenticated_execute");
+      assert.deepEqual(rows, [{ anon_execute: false, authenticated_execute: true }]);
+    });
+    const { site_id: leaveSite, join_code: joinCode } = (await sessions.owner.query('select * from public.create_site($1)', ['離開測試工地'])).rows[0];
+    try {
+      const request = await rpc(sessions.editor, 'request_join', [joinCode]);
+      await rpc(sessions.owner, 'approve_site_member', [request, 'editor']);
+      await check('editors can remove themselves and lose site access', async () => {
+        await rpc(sessions.editor, 'remove_site_member', [leaveSite, users.editor]);
+        assert.equal((await admin.query('select * from public.site_members where site_id=$1 and user_id=$2', [leaveSite, users.editor])).rows.length, 0);
+        assert.equal((await sessions.editor.query('select id from public.sites where id=$1', [leaveSite])).rows.length, 0);
+      });
+      await check('departed editors can request to join again with pending status', async () => {
+        assert.equal(await rpc(sessions.editor, 'request_join', [joinCode]), request);
+        const { rows } = await admin.query('select status,resolved_at,resolved_by from public.join_requests where id=$1', [request]);
+        assert.deepEqual(rows, [{ status: 'pending', resolved_at: null, resolved_by: null }]);
+        assert.equal((await admin.query('select * from public.site_members where site_id=$1 and user_id=$2', [leaveSite, users.editor])).rows.length, 0);
+      });
+      await check('the last administrator cannot remove themselves', async () => {
+        await denied(() => rpc(sessions.owner, 'remove_site_member', [leaveSite, users.owner]), '23514');
+        assert.equal((await admin.query('select role from public.site_members where site_id=$1 and user_id=$2', [leaveSite, users.owner])).rows[0].role, 'owner');
+      });
+      await check('administrators can leave when a second administrator remains', async () => {
+        await admin.query("insert into public.site_members(site_id,user_id,role) values($1,$2,'owner')", [leaveSite, users.owner2]);
+        await rpc(sessions.owner, 'remove_site_member', [leaveSite, users.owner]);
+        const { rows } = await admin.query('select user_id,role from public.site_members where site_id=$1', [leaveSite]);
+        assert.deepEqual(rows, [{ user_id: users.owner2, role: 'owner' }]);
+        await denied(() => sessions.owner.query('select * from public.list_site_people($1)', [leaveSite]));
+      });
+    } finally { await admin.query('delete from public.sites where id=$1', [leaveSite]); }
 
     await check('site rename permits owners (administrators), trims and preserves finalized snapshots', async () => {
       const snapshots = async () => (await admin.query('select * from public.daily_reports order by id')).rows;
