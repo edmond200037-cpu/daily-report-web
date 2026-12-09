@@ -47,8 +47,9 @@ import {
 } from '../daily/work-input';
 import { splitWorkInput } from '../daily/input-workflow';
 import { previewTradeEntry, previewMaterialEntry, previewContactEntry } from '../daily/entry-preview';
-import { canRestoreDetails, snapshotDetails, workUndoScope } from '../daily/work-detail-undo';
-import { applyLocationMemory, normalizeFloor } from '../daily/floor';
+import { canRestoreDetails, snapshotDetails, workDetailFields, workUndoScope } from '../daily/work-detail-undo';
+import { FloorModel } from './react-floor-model';
+import { applyLocationMemory, normalizeBuilding, normalizeFloor } from '../daily/floor';
 import { discardMaterialEditor, duplicateMaterialEditor, materialDirty, startMaterialEditor } from '../daily/views/material-view';
 import { discardContactEditor, startContactEntry } from '../daily/views/contact-view';
 import {
@@ -123,6 +124,11 @@ function interceptHandleTap(root: HTMLElement, onTap?: (handle: HTMLElement) => 
   };
 }
 
+const inlineFloorField = {
+  display: 'grid', gridTemplateColumns: '4em minmax(0, 1fr)',
+  alignItems: 'center', gap: 'var(--spacing-1)', minWidth: 0,
+};
+
 function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
   const [details, setDetails] = useState(false);
   const showToast = useToast();
@@ -165,43 +171,80 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
         />
       </HStack>
       {details && (
-        <VStack gap={2}>
-          <TextInput
-            label="起始樓層"
-            size="lg"
-            value={work.startFloorRaw}
-            onChange={(value) =>
-              edit(() => {
-                work.startFloorRaw = value;
-                work.startFloorNormalized = normalizeFloor(value);
-              })
-            }
-            onBlur={() => {
-              const value = normalizeFloor(work.startFloorRaw);
-              if (value !== null && value !== work.startFloorRaw)
-                edit(() => {
-                  work.startFloorRaw = value;
-                });
-            }}
-          />
-          <TextInput
-            label="結束樓層"
-            size="lg"
-            value={work.endFloorRaw}
-            onChange={(value) =>
-              edit(() => {
-                work.endFloorRaw = value;
-                work.endFloorNormalized = normalizeFloor(value);
-              })
-            }
-            onBlur={() => {
-              const value = normalizeFloor(work.endFloorRaw);
-              if (value !== null && value !== work.endFloorRaw)
-                edit(() => {
-                  work.endFloorRaw = value;
-                });
-            }}
-          />
+        <VStack gap={2} data-work-details>
+          <HStack gap={2} vAlign="stretch" data-work-floor-layout>
+            <VStack gap={2} style={{ flex: '1 1 60%', minWidth: 0 }}>
+              <HStack gap={1} vAlign="center">
+                <TextInput
+                  label="棟"
+                  size="lg"
+                  width="100%"
+                  containerStyle={inlineFloorField}
+                  value={work.buildingRaw}
+                  isDisabled={locked()}
+                  onChange={(value) => edit(() => { work.buildingRaw = value; })}
+                  onBlur={() => {
+                    const value = normalizeBuilding(work.buildingRaw);
+                    if (value !== work.buildingRaw) edit(() => { work.buildingRaw = value; });
+                  }}
+                />
+                <Text>棟</Text>
+              </HStack>
+              <TextInput
+                label="起始樓層"
+                size="lg"
+                width="100%"
+                containerStyle={inlineFloorField}
+                inputMode="text"
+                autoCapitalize="characters"
+                hasAutoCorrect={false}
+                hasSpellCheck={false}
+                isDisabled={locked()}
+                value={work.startFloorRaw}
+                onChange={(value) =>
+                  edit(() => {
+                    work.startFloorRaw = value;
+                    work.startFloorNormalized = normalizeFloor(value);
+                  })
+                }
+                onBlur={() => {
+                  const value = normalizeFloor(work.startFloorRaw);
+                  if (value !== null && value !== work.startFloorRaw)
+                    edit(() => {
+                      work.startFloorRaw = value;
+                    });
+                }}
+              />
+              <TextInput
+                label="結束樓層"
+                size="lg"
+                width="100%"
+                containerStyle={inlineFloorField}
+                inputMode="text"
+                autoCapitalize="characters"
+                hasAutoCorrect={false}
+                hasSpellCheck={false}
+                isDisabled={locked()}
+                value={work.endFloorRaw}
+                onChange={(value) =>
+                  edit(() => {
+                    work.endFloorRaw = value;
+                    work.endFloorNormalized = normalizeFloor(value);
+                  })
+                }
+                onBlur={() => {
+                  const value = normalizeFloor(work.endFloorRaw);
+                  if (value !== null && value !== work.endFloorRaw)
+                    edit(() => {
+                      work.endFloorRaw = value;
+                    });
+                }}
+              />
+            </VStack>
+            <VStack style={{ flex: '0 1 36%', minWidth: 0, position: 'relative' }}>
+              <FloorModel buildingRaw={work.buildingRaw} startFloorRaw={work.startFloorRaw} endFloorRaw={work.endFloorRaw} />
+            </VStack>
+          </HStack>
           <SuggestInput
             label="位置"
             searchSource={locations}
@@ -226,6 +269,12 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
           <TextArea
             label="備註"
             size="lg"
+            rows={2}
+            isDisabled={locked()}
+            ref={(element) => {
+              element?.style.setProperty('field-sizing', 'content');
+              element?.style.setProperty('min-height', 'calc(2lh + var(--spacing-2))');
+            }}
             value={work.note}
             onChange={(value) =>
               edit(() => {
@@ -233,49 +282,45 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
               })
             }
           />
-          <Button
-            label="完成，返回工項"
-            size="lg"
-            onClick={() => setDetails(false)}
-          />
-          <Button
-            label="移除位置與備註"
-            size="lg"
-            onClick={() => {
-              const before = snapshotDetails(work);
-              const scope = workUndoScope(appState.daily.report);
-              edit(() => clearWorkItemDetails(work));
-              const undo = { scope, tradeId: trade.id, workId: work.id, before, cleared: snapshotDetails(work) };
-              const dismiss = showToast({
-                body: '已移除位置與備註',
-                autoHideDuration: 6000,
-                endContent: (
-                  <Button
-                    label="復原"
-                    size="lg"
-                    onClick={() => {
-                      if (locked() || !canRestoreDetails(undo, appState.daily.report)) return;
-                      const current = appState.daily.trade(trade.id)?.workItems.find((row) => row.id === work.id);
-                      if (!current) return;
-                      edit(() => {
-                        for (const key of [
-                          'startFloorRaw',
-                          'startFloorNormalized',
-                          'endFloorRaw',
-                          'endFloorNormalized',
-                          'locationId',
-                          'locationTextSnapshot',
-                          'note',
-                        ] as const)
-                          current[key] = before[key] as never;
-                      });
-                      dismiss();
-                    }}
-                  />
-                ),
-              });
-            }}
-          />
+          <HStack gap={1} data-work-detail-actions>
+            <Button
+              label="完成，返回工項"
+              size="lg"
+              style={{ paddingInline: 'var(--spacing-1)' }}
+              onClick={() => setDetails(false)}
+            />
+            <Button
+              label="移除位置與備註"
+              size="lg"
+              style={{ paddingInline: 'var(--spacing-1)' }}
+              onClick={() => {
+                const before = snapshotDetails(work);
+                const scope = workUndoScope(appState.daily.report);
+                edit(() => clearWorkItemDetails(work));
+                const undo = { scope, tradeId: trade.id, workId: work.id, before, cleared: snapshotDetails(work) };
+                const dismiss = showToast({
+                  body: '已移除位置與備註',
+                  autoHideDuration: 6000,
+                  endContent: (
+                    <Button
+                      label="復原"
+                      size="lg"
+                      onClick={() => {
+                        if (locked() || !canRestoreDetails(undo, appState.daily.report)) return;
+                        const current = appState.daily.trade(trade.id)?.workItems.find((row) => row.id === work.id);
+                        if (!current) return;
+                        edit(() => {
+                          for (const key of workDetailFields)
+                            current[key] = before[key] as never;
+                        });
+                        dismiss();
+                      }}
+                    />
+                  ),
+                });
+              }}
+            />
+          </HStack>
         </VStack>
       )}
 

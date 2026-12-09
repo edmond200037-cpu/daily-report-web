@@ -38,6 +38,23 @@ function editors() {
 }
 
 describe('React 日報輸入區', () => {
+  it('工項詳細區將棟與樓層並排模型，備註兩列及同列操作，復原使用完整欄位契約', () => {
+    const source = readFileSync(new URL('../../src/app/react-daily-inputs.tsx', import.meta.url), 'utf8');
+    const editor = source.split('function WorkEditor(')[1].split('function EntryPreview(')[0];
+    expect(editor).toContain('data-work-floor-layout');
+    expect(editor).toContain('value={work.buildingRaw}');
+    expect(editor).toContain('normalizeBuilding(work.buildingRaw)');
+    expect(editor).toContain('<Text>棟</Text>');
+    expect(editor).toContain('<FloorModel');
+    expect(editor.indexOf('<FloorModel')).toBeLessThan(editor.indexOf('label="位置"'));
+    expect(editor).toContain('rows={2}');
+    expect(editor).toContain("setProperty('field-sizing', 'content')");
+    expect(editor).toContain('data-work-detail-actions');
+    expect(editor).toContain('for (const key of workDetailFields)');
+    expect(editor.match(/inputMode="text"/g)).toHaveLength(2);
+    expect(editor.match(/autoCapitalize="characters"/g)).toHaveLength(2);
+    expect(editor.match(/hasAutoCorrect=\{false\}/g)).toHaveLength(2);
+  });
   it('工項使用左滑刪除及原生排序，施工面板不再重複刪除入口', () => {
     const trade = editors();
     const html = renderToStaticMarkup(<DailyInputs />);
