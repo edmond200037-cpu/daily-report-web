@@ -5,7 +5,7 @@ import { DailyController, type DailySaveState } from '../daily/daily-controller'
 import type { NamedMemory, MaterialType, MaterialMemoryItem, DailySettingsSection, SpecialTemplate, MemoryCandidate, MemoryCandidateKey } from '../data/daily-repository';
 import type { MaterialEntry, FinalizedDailyReport } from '../domain/daily';
 import type { AuthSnapshot } from '../auth/auth-service';
-import type { JoinRequestSummary, SiteMemberSummary } from '../data/remote/site-repository';
+import type { JoinRequestSummary, SiteMemberSummary, SitePerson } from '../data/remote/site-repository';
 import type { SiteSummary } from '../domain/shared';
 import type { SyncOperation } from '../sync/types';
 import type { MemoryImportPreview } from '../sync/memory-import';
@@ -89,6 +89,8 @@ class AppState {
   accountPendingCount = 0;
   accountRequests: JoinRequestSummary[] = [];
   accountMembers: SiteMemberSummary[] = [];
+  accountPeople: Record<string, SitePerson[]> = {};
+  accountSitePendingCounts: Record<string, number> = {};
   accountFeedback = '';
   accountError = '';
   // 載入重試只重設自己的錯誤；回呼與操作錯誤保留到成功操作。
@@ -141,5 +143,5 @@ export type ContactSearchField = 'trade' | 'vendor' | 'task';
 type ActiveWorkAuxEditor = { workItemId: string; kind: 'location' | 'note' } | null;
 export const settingsState: { activeSection: DailySettingsSection; editingId: string | null; adding: boolean; dirty: boolean; selectedTradeTypeId: string | null; editingKind: 'trade' | 'tasks' | 'vendors' | null } = { activeSection: 'sites', editingId: null, adding: false, dirty: false, selectedTradeTypeId: null, editingKind: null };
 export const memoryReviewState: { openKind: MemoryCandidate['kind'] | null | undefined; nextKind: MemoryCandidate['kind'] | null; explicitKeys: Set<MemoryCandidateKey>; expandedKeys: Set<MemoryCandidateKey>; feedback: string; feedbackTone: 'success' | 'error' } = { openKind: undefined, nextKind: null, explicitKeys: new Set(), expandedKeys: new Set(), feedback: '', feedbackTone: 'success' };
-export type AccountLoadStage = '帳號驗證' | '工地清單' | '成員資料' | '本機同步佇列' | '衝突資料';
+export type AccountLoadStage = '帳號驗證' | '工地清單' | '成員資料' | '成員信箱' | '本機同步佇列' | '衝突資料';
 type AccountLoadEvent = { stage: AccountLoadStage; status: 'loading' | 'ok' | 'error' | 'timeout'; durationMs: number; code?: string };

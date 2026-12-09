@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { BottomSheet } from '@astryxdesign/core/BottomSheet';
+import { TabList, Tab } from '@astryxdesign/core/TabList';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
@@ -7,36 +9,56 @@ import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { List, ListItem } from '@astryxdesign/core/List';
-import { HStack } from '@astryxdesign/core/HStack';
-import { RenameSiteSheet } from '../account/rename-site-sheet';
+import { SharedSiteDetails, siteRoleLabel } from '../account/shared-site-details';
+import { handleAccountClick, handleAccountSubmit } from '../account/account-controller';
 import type { AccountPageState } from '../account/account-view';
 import type { ConflictReview } from '../sync/conflict-review';
-import { appState } from './state';
+import { app, appState } from './state';
 import { SettingsFrame, DebugPanel, preStyle } from './react-settings';
-const roleLabel = (role: string) => role === 'owner' ? '管理員' : role === 'editor' ? '編輯者' : '檢視者';
 const action = (label: string, name: string, data: Record<string, string> = {}, disabled = false) => <Button label={label} size="lg" data-account-action={name} isDisabled={disabled || appState.accountActionBusy} {...data} />;
 function AccountForm({ kind }: { kind: 'create-site' | 'request-join' }) {
   const [value, setValue] = useState('');
   const create = kind === 'create-site';
   return <form data-account-form={kind} onReset={() => setValue('')}><VStack gap={3}><Heading level={3}>{create ? '建立新工地' : '用加入碼申請加入'}</Heading><TextInput label={create ? '工地名稱' : '加入碼'} htmlName={create ? 'name' : 'joinCode'} size="lg" value={value} onChange={setValue} isRequired isDisabled={appState.accountActionBusy} /><Button label={create ? '建立並成為管理員' : '送出申請'} size="lg" type="submit" isDisabled={appState.accountActionBusy} /></VStack></form>;
 }
+// BottomSheet portals live outside the legacy event root. Forward only those events.
+const sheetEvents = {
+  onClick: (event: React.MouseEvent<HTMLElement>) => { if (!app.contains(event.target as Node)) void handleAccountClick(event.nativeEvent); },
+  onSubmit: (event: React.FormEvent<HTMLElement>) => { if (!app.contains(event.target as Node)) { event.preventDefault(); void handleAccountSubmit(event.nativeEvent); } },
+};
 export function SharedSiteContent({ state }: { state: AccountPageState }) {
+  const [siteId, setSiteId] = useState<string | null>(null);
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [tab, setTab] = useState('join');
+  const joinTrigger = useRef<HTMLButtonElement>(null);
+  const siteTrigger = useRef<HTMLButtonElement>(null);
   if (!state.auth.enabled) return <Text>目前使用本機模式。資料只存在這台裝置。啟用雲端服務後，才可登入與跨裝置共用工地。</Text>;
   if (!state.auth.user) return <VStack gap={3}><Text>登入後才能使用共用工地。每位成員使用自己的帳號；登入成功後仍需建立工地或經管理員核准加入。</Text>{action('使用 Google 登入', 'sign-in')}</VStack>;
   const user = state.auth.user;
-  return <VStack gap={4}>
-    <Text>登入帳號：{user.email ?? user.id}</Text>{action('登出', 'sign-out')}
+  const active = state.sites.find((site) => site.id === state.activeSiteId);
+  const selected = state.sites.find((site) => site.id === siteId);
+  return <VStack gap={4} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+    <Heading level={2}>目前工地</Heading>
+    <Text>{active ? `${active.name} · ${siteRoleLabel(active.role)} · 目前使用` : '尚未選擇共用工地'}</Text>
     <Heading level={2}>我的工地</Heading>
-    <List hasDividers>{state.sites.map((site) => <ListItem key={site.id} label={<VStack gap={2}><Text>{site.name}｜{roleLabel(site.role)}{site.id === state.activeSiteId ? ' · 目前使用' : ''}</Text><Text>加入碼：<code>{site.joinCode}</code></Text>{action(`複製 ${site.name} 加入碼`, 'copy-join-code', { 'data-site-id': site.id })}<HStack gap={2}>{action(site.id === state.activeSiteId ? '使用中' : '切換', 'select-site', { 'data-site-id': site.id }, site.id === state.activeSiteId)}{site.role === 'owner' && <RenameSiteSheet site={site} isDisabled={appState.accountActionBusy} />}</HStack></VStack>} />)}</List>
-    {!state.sites.length && <Text>目前還沒有可使用的工地。</Text>}
-    <Heading level={2}>加入或建立工地</Heading><AccountForm kind="request-join" /><AccountForm kind="create-site" />
-    {state.sites.filter((site) => site.role === 'owner').map((site) => <VStack key={site.id} gap={3} as="section" id={`account-admin-${site.id}`}>
-      <Heading level={2}>{site.name}</Heading><Heading level={3}>待審核申請</Heading>
-      <List hasDividers>{state.requests.filter((row) => row.siteId === site.id).map((row) => <ListItem key={row.id} label={<VStack gap={2}><Text>{row.userId}</Text>{action('核准編輯', 'approve-editor', { 'data-request-id': row.id })}{action('核准檢視', 'approve-viewer', { 'data-request-id': row.id })}{action('拒絕', 'reject-request', { 'data-request-id': row.id })}</VStack>} />)}</List>
-      {!state.requests.some((row) => row.siteId === site.id) && <Text>目前沒有待審核申請。</Text>}
-      <Heading level={3}>現有成員</Heading><List hasDividers>{state.members.filter((row) => row.siteId === site.id).map((row) => <ListItem key={row.userId} label={<VStack gap={2}><Text>{row.userId}{row.userId === user.id ? '（你）' : ''}｜{roleLabel(row.role)}</Text>{(['viewer', 'editor', 'owner'] as const).map((role) => <Button key={role} label={roleLabel(role)} size="lg" aria-pressed={role === row.role} data-account-action={`role-${role}`} data-site-id={site.id} data-user-id={row.userId} />)}{row.userId !== user.id && action('移除', 'remove-member', { 'data-site-id': site.id, 'data-user-id': row.userId })}</VStack>} />)}</List>
-    </VStack>)}
+    <List hasDividers>{state.sites.map((site) => <ListItem key={site.id} label={<VStack gap={2}>
+      <Button label={`${site.name}｜${siteRoleLabel(site.role)}${site.id === state.activeSiteId ? ' · 使用中' : ''}${site.role === 'owner' ? ` · 待審核 ${state.requests.filter((row) => row.siteId === site.id).length} 筆` : ''}`} variant="ghost" size="lg" onClick={(event) => { siteTrigger.current = event.currentTarget; setSiteId(site.id); }} />
+      {(state.sites.length > 1 || !active) && action(site.id === state.activeSiteId ? '使用中' : '切換', 'select-site', { 'data-site-id': site.id }, site.id === state.activeSiteId)}
+    </VStack>} />)}</List>
+    {!state.sites.length ? <><Text>目前還沒有可使用的工地。</Text><AccountForm kind="request-join" /><AccountForm kind="create-site" /></> : <Button label="+ 加入或建立工地" size="lg" ref={joinTrigger} onClick={() => { setTab('join'); setJoinOpen(true); }} />}
+    <Text>登入帳號：{user.email ?? user.id}</Text>{action('登出', 'sign-out')}
     <Button label="同步問題請前往同步診斷" href="#settings/debug" size="lg" />
+    <BottomSheet label={selected?.name ?? '工地詳細資料'} isOpen={Boolean(selected)} onOpenChange={(open) => { if (!open) setSiteId(null); }} finalFocusRef={siteTrigger} height="capped" padding={4}>
+      <VStack gap={4} {...sheetEvents}>{selected && <SharedSiteDetails state={state} site={selected} />}</VStack>
+    </BottomSheet>
+    <BottomSheet label="加入或建立工地" isOpen={joinOpen} onOpenChange={setJoinOpen} finalFocusRef={joinTrigger} purpose="form" height="hug" padding={4}>
+      {joinOpen && <VStack gap={4} {...sheetEvents}>
+        <TabList aria-label="加入或建立工地" size="lg" layout="fill" value={tab} onChange={setTab}><Tab label="加入" value="join" /><Tab label="建立" value="create" /></TabList>
+        <AccountForm key={tab} kind={tab === 'join' ? 'request-join' : 'create-site'} />
+        {state.feedback && <Text role="status">{state.feedback}</Text>}
+        {state.error && <Text role="alert">{state.error}</Text>}
+      </VStack>}
+    </BottomSheet>
   </VStack>;
 }
 function ConflictChoice({ path, cloudExists = true, label = '採用' }: { path: string; cloudExists?: boolean; label?: string }) {
@@ -95,7 +117,7 @@ export function SyncDiagnosticsContent({ state }: { state: AccountPageState }) {
 }
 export function AccountRoute() {
   const debug = appState.renderedRoute?.page === 'debug';
-  const state: AccountPageState = { view: debug ? 'debug' : 'account', syncing: appState.syncInFlight, auth: appState.accountAuth, sites: appState.accountSites, activeSiteId: appState.accountActiveSiteId, pendingCount: appState.accountPendingCount, requests: appState.accountRequests, members: appState.accountMembers, feedback: appState.accountFeedback, error: appState.accountError, diagnostics: appState.accountSyncDiagnostics, operations: appState.accountSyncOperations, operationsStatus: appState.accountQueueStatus, conflicts: appState.accountConflictReviews, importPreview: appState.memoryImportSiteId === appState.accountActiveSiteId ? appState.memoryImportPreview : null, recoveryPreview: appState.syncRecoverySiteId === appState.accountActiveSiteId ? appState.syncRecoveryPreview : null };
+  const state: AccountPageState = { view: debug ? 'debug' : 'account', syncing: appState.syncInFlight, auth: appState.accountAuth, sites: appState.accountSites, activeSiteId: appState.accountActiveSiteId, pendingCount: appState.accountPendingCount, requests: appState.accountRequests, members: appState.accountMembers, people: appState.accountPeople, sitePendingCounts: appState.accountSitePendingCounts, feedback: appState.accountFeedback, error: appState.accountError, diagnostics: appState.accountSyncDiagnostics, operations: appState.accountSyncOperations, operationsStatus: appState.accountQueueStatus, conflicts: appState.accountConflictReviews, importPreview: appState.memoryImportSiteId === appState.accountActiveSiteId ? appState.memoryImportPreview : null, recoveryPreview: appState.syncRecoverySiteId === appState.accountActiveSiteId ? appState.syncRecoveryPreview : null };
   return <SettingsFrame title={debug ? '同步診斷' : '共用工地'}>
     {state.feedback && <Text role="status">{state.feedback}</Text>}{(state.error || appState.accountLoadError) && <Text role="alert">{[state.error, appState.accountLoadError].filter(Boolean).join('；')}</Text>}
     {!appState.accountLoadCoreReady ? <Text role="status">正在載入共用工地…目前階段：{appState.accountLoadStage ?? '準備中'}。超過 15 秒將顯示錯誤與重試。</Text> : debug ? <SyncDiagnosticsContent state={state} /> : <SharedSiteContent state={state} />}

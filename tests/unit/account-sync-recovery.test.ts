@@ -53,7 +53,7 @@ describe('共用工地同步修復介面', () => {
     const rows = [operation('23505')];
     const html = renderAccountPage({ ...ownerState, view: 'account', operations: rows, diagnostics: rows, pendingCount: 1 });
     expect(html).toContain('href="#settings/debug"');
-    expect(html).toContain('data-account-form="create-site"');
+    expect(html).toContain('+ 加入或建立工地');
     expect(html).not.toContain('待同步項目');
     expect(html).not.toContain('data-account-action="preview-sync-recovery"');
   });

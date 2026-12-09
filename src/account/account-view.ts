@@ -1,6 +1,6 @@
 import type { AuthSnapshot } from '../auth/auth-service';
 import type { SiteSummary } from '../domain/shared';
-import type { JoinRequestSummary, SiteMemberSummary } from '../data/remote/site-repository';
+import type { JoinRequestSummary, SiteMemberSummary, SitePerson } from '../data/remote/site-repository';
 import type { SyncOperation } from '../sync/types';
 import type { ConflictReview } from '../sync/conflict-review';
 import type { MemoryImportPreview } from '../sync/memory-import';
@@ -15,6 +15,8 @@ export interface AccountPageState {
   pendingCount: number;
   requests: JoinRequestSummary[];
   members: SiteMemberSummary[];
+  people?: Record<string, SitePerson[]>;
+  sitePendingCounts?: Record<string, number>;
   feedback: string;
   error: string;
   diagnostics?: SyncOperation[];
