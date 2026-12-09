@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { createPortal } from 'react-dom';
 import { DateInput } from '@astryxdesign/core/DateInput';
 import type { SearchSource, SearchableItem } from '@astryxdesign/core/Typeahead';
 import { SuggestInput } from './react-suggest-input';
@@ -13,7 +14,7 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { app, appState } from './state';
-import { switchDailyDate } from './workspace-events';
+import { activeDailyEditorDialog, automaticDateNotice, switchDailyDate } from './workspace-events';
 import { selectSharedSiteFromWorkspace } from '../account/account-controller';
 import { selectDailySite } from '../daily/views/daily-entry';
 import { handleDailyAction } from '../daily/views/daily-events';
@@ -46,10 +47,20 @@ function SiteNameInput({ source, isDisabled }: { source: SearchSource; isDisable
     onCommit={(typed) => { const name = typed.trim(); if (name && name !== current) void selectDailySite(name); }} onPick={(item) => { setText(item.label); void selectDailySite(item.label); }} />;
 }
 
+export function DailyDateNotices({ pending, carried, editorTarget }: { pending: boolean; carried: boolean; editorTarget?: HTMLElement | null }) {
+  const hint = <Text type="supporting" display="block" role="status">已是新的一天，關閉後切換</Text>;
+  return <>
+    {pending && (editorTarget ? createPortal(hint, editorTarget) : hint)}
+    {carried && <Text type="supporting" role="status">已帶入前一天的工種與工項，請確認樓層</Text>}
+  </>;
+}
+
 export function DailyContext() {
   const [open, setOpen] = useState(false);
   const report = appState.daily.report;
   const locked = appState.dateSwitching || appState.workspaceSwitching;
+  // Keep the native dialog's single panel intact; the footer already reserves space for editor feedback.
+  const editorNoticeTarget = automaticDateNotice.pending ? activeDailyEditorDialog()?.querySelector<HTMLElement>('.astryx-layout-footer > *') : undefined;
   const source = useMemo<SearchSource>(() => ({
     search: (query) => {
       const rows: SearchableItem[] = appState.dailySites.filter((site) => site.name.includes(query)).map((site) => ({ id: site.id, label: site.name }));
@@ -72,6 +83,7 @@ export function DailyContext() {
       <VStack style={{ flexShrink: 0 }}><Button label="變更" size="lg" variant="ghost" onClick={() => setOpen(true)} /></VStack>
     </HStack>
     {needsSite && siteField}
+    <DailyDateNotices pending={automaticDateNotice.pending} carried={automaticDateNotice.carried} editorTarget={editorNoticeTarget} />
     <BottomSheet label="日報設定" isOpen={open} onOpenChange={setOpen} height="hug" padding={4}>
       <VStack gap={4}>
         <Heading level={2}>日報設定</Heading>

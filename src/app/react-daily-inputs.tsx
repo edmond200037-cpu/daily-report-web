@@ -1,3 +1,4 @@
+import { possibleDuplicateTradeIds } from '../daily/carry-forward';
 import { HStack } from '@astryxdesign/core/HStack';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { mountContent, unmountContent } from './react-content';
@@ -1098,7 +1099,7 @@ export function DailyInputs() {
               data-daily-action="toggle-trade" swipe={swipe('trade')} isDisabled={locked()}
               onClick={() => { appState.daily.expandedId = trade.id; notifyReact(); }}
               label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`}
-              description={`${trade.status === 'complete' ? '資料齊全' : '未完成'} · ${trade.workerCount ? `${trade.workerCount} 人` : '人數未填'} · ${works[0]?.taskTextSnapshot || '尚未填工項'}${works.length > 1 ? `・另 ${works.length - 1} 項` : ''}`} />;
+              description={`${possibleDuplicateTradeIds(report).has(trade.id) ? '可能重複 · ' : ''}${trade.status === 'complete' ? '資料齊全' : '未完成'} · ${trade.workerCount ? `${trade.workerCount} 人` : '人數未填'} · ${works[0]?.taskTextSnapshot || '尚未填工項'}${works.length > 1 ? `・另 ${works.length - 1} 項` : ''}`} />;
           })}
         </List>
       </VStack>

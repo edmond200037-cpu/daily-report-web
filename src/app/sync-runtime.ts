@@ -18,6 +18,7 @@ import { updateDailySaveStatus } from '../daily/views/daily-view';
 import { materialDirty } from '../daily/views/material-view';
 import { contactDirty } from '../daily/views/contact-view';
 import { capturePendingWork, commitInputMemories } from '../daily/views/daily-entry';
+import { automaticDailyDate } from './workspace-events';
 export async function refreshDailySyncStatus(): Promise<void> {
   appState.dailySyncStatusUnknown = false;
   const scope = await loadActiveSharedScope().catch(() => { appState.dailySyncStatusUnknown = true; return null; });
@@ -146,6 +147,6 @@ export const cloudMemorySignature = (rows: RemoteMemoryEntry[]): string => JSON.
 export function bindBackgroundSync(): void {
   window.addEventListener('memory-outbox-changed', scheduleBackgroundSync);
   window.addEventListener('online', scheduleBackgroundSync);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { void appState.daily.flush(); void persistActiveMemoryPartition(); void persistActiveWaterPartition(); } else scheduleBackgroundSync(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { void appState.daily.flush(); void persistActiveMemoryPartition(); void persistActiveWaterPartition(); } else void automaticDailyDate.check().finally(scheduleBackgroundSync); });
   window.setInterval(scheduleBackgroundSync, 30_000);
 }
