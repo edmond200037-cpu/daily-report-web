@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { dailyMarkup } from './helpers/react-daily';
 import { duplicateMaterialEditor, materialDirty, startMaterialEditor } from '../../src/daily/views/material-view';
 import { appState } from '../../src/app/state';
@@ -78,6 +79,24 @@ describe('React 日報資料列契約', () => {
     });
     expect(html).toContain(`data-inline-work="${id}"`);
     expect(html).toMatch(/reorder/i);
+  });
+  it('工項列齊邊排列並保留原生排序握把', () => {
+    const html = dailyMarkup((daily) => {
+      const trade = createTrade('鋼筋', '甲', 0);
+      const work = createWorkItem(0);
+      work.taskTextSnapshot = '綁紮';
+      trade.workItems.push(work);
+      daily.report.tradeSections.push(trade);
+      daily.expandedId = trade.id;
+    });
+    const source = readFileSync(new URL('../../src/app/react-daily-inputs.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('<List edge="flush" hasDividers reorderable={reorderable}>');
+    expect(source).toContain("handle.style.minWidth = 'var(--spacing-12)'");
+    expect(source).toContain("handle.style.minHeight = 'var(--spacing-12)'");
+    const workList = html.match(/<ul\b[^>]*>[\s\S]*?data-inline-work=[\s\S]*?<\/ul>/)?.[0];
+    expect(workList).toBeDefined();
+    expect(workList).toContain('data-inline-work=');
+    expect(workList).toContain('data-astryx-list-reorder');
   });
   it('進料使用 Selector 表達單一連接', () => {
     const html = dailyMarkup((daily) => {

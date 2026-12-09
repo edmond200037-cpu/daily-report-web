@@ -140,6 +140,13 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
   useEffect(() => {
     const li = rowRef.current?.closest('li');
     if (!li) return;
+    // List exposes no handle size prop. Keep its native gesture/keyboard
+    // control, but give it a full touch target even when its hit band is clamped.
+    const handle = li.querySelector<HTMLElement>('[data-astryx-list-reorder]');
+    if (handle) {
+      handle.style.minWidth = 'var(--spacing-12)';
+      handle.style.minHeight = 'var(--spacing-12)';
+    }
     return interceptHandleTap(li, (handle) => {
       handleRef.current = handle;
       // Phones get a bottom sheet with big buttons; desktop keeps the popover next to the handle.
@@ -593,7 +600,7 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
         }}
         emptySearchText="輸入工項後加入"
       />
-      <List hasDividers reorderable={reorderable}>
+      <List edge="flush" hasDividers reorderable={reorderable}>
         {trade.workItems.map((work) => (
           <ListItem
             key={work.id}
