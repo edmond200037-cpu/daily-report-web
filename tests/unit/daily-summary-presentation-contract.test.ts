@@ -97,7 +97,7 @@ describe('React 日報資料列契約', () => {
     expect(workList).toBeDefined();
     expect(workList).toContain('data-inline-work=');
     expect(workList).toContain('data-astryx-list-reorder');
-    expect(workList).toContain('width:calc(100% + var(--spacing-4))');
+    expect(workList).not.toContain('margin-inline:calc(-1');
   });
   it('進料使用 Selector 表達單一連接', () => {
     const html = dailyMarkup((daily) => {

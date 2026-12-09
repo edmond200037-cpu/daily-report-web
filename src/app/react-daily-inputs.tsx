@@ -159,6 +159,7 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
           data-inline-work={work.id}
           value={work.taskTextSnapshot}
           size="lg"
+          width="100%"
           isDisabled={locked()}
           onChange={(value) =>
             edit(() => {
@@ -592,8 +593,7 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
         }}
         emptySearchText="輸入工項後加入"
       />
-      <List edge="flush" hasDividers reorderable={reorderable}
-        style={{ marginInline: 'calc(-1 * var(--spacing-2))', width: 'calc(100% + var(--spacing-4))' }}>
+      <List edge="flush" hasDividers reorderable={reorderable}>
         {trade.workItems.map((work) => (
           <ListItem
             key={work.id}

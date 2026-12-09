@@ -53,7 +53,8 @@ describe('React 日報輸入區', () => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(editor).toContain("handle.style.position = 'absolute'");
     expect(editor).toContain("paddingInlineEnd: 'calc(var(--spacing-12) + var(--spacing-2))'");
-    expect(source).toContain("marginInline: 'calc(-1 * var(--spacing-2))', width: 'calc(100% + var(--spacing-4))'");
+    expect(source).not.toContain("marginInline: 'calc(-1 * var(--spacing-2))'");
+    expect(source).toMatch(/data-inline-work=\{work\.id\}[\s\S]*?width="100%"/);
     expect(editor).toContain('rows={2}');
     expect(editor).toContain("setProperty('field-sizing', 'content')");
     expect(editor).toContain('<Grid columns={2} gap={1} data-work-detail-actions>');
