@@ -866,7 +866,7 @@ function ContactEditor() {
 /** Editors live in a bottom sheet so a long form never pushes the lists out of view; the actions stay pinned below it. */
 function EditorSheet({ label, isOpen, onClose, footer, children }: { label: string; isOpen: boolean; onClose: () => void; footer: ReactNode; children: ReactNode }) {
   return (
-    <BottomSheet label={label} isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose(); }} purpose="form" height="tall" padding={0}>
+    <BottomSheet label={label} isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose(); }} purpose="info" height="tall" padding={0}>
       <Layout height="fill" content={<LayoutContent padding={4} label={label}>{children}</LayoutContent>}
         footer={<LayoutFooter hasDivider padding={4} label={`${label}操作`}>{footer}</LayoutFooter>} />
     </BottomSheet>
