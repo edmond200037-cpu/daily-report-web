@@ -173,7 +173,7 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
       {details && (
         <VStack gap={2} data-work-details>
           <HStack gap={2} vAlign="stretch" data-work-floor-layout>
-            <VStack gap={2} style={{ flex: '1 1 60%', minWidth: 0 }}>
+            <VStack gap={2} style={{ flex: '0 1 55%', minWidth: 0 }}>
               <HStack gap={1} vAlign="center">
                 <TextInput
                   label="棟"
@@ -241,7 +241,7 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
                 }}
               />
             </VStack>
-            <VStack style={{ flex: '0 1 36%', minWidth: 0, position: 'relative' }}>
+            <VStack style={{ flex: '1 1 0', minWidth: 0, position: 'relative' }}>
               <FloorModel buildingRaw={work.buildingRaw} startFloorRaw={work.startFloorRaw} endFloorRaw={work.endFloorRaw} />
             </VStack>
           </HStack>

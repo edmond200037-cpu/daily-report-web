@@ -29,7 +29,7 @@ describe('樓層小模型', () => {
   it('長區間壓縮且保留端點與地面線，巨大樓數不建立完整陣列', () => {
     for (const [start, end] of [['1', '20'], ['B20', '20'], ['1', '1000000']]) {
       const range = floorModelRange(start, end);
-      expect(range.rows.length).toBeLessThanOrEqual(12);
+      expect(range.rows.length).toBeLessThanOrEqual(8);
       expect(range.rows.some((row) => 'gap' in row)).toBe(true);
       expect(range.rows.some((row) => 'floor' in row && row.floor === 1)).toBe(true);
       expect(range.rows.some((row) => 'floor' in row && row.floor === -1)).toBe(true);
@@ -42,5 +42,10 @@ describe('樓層小模型', () => {
     const html = renderToStaticMarkup(<FloorModel buildingRaw="A" startFloorRaw="3F" endFloorRaw="5F" />);
     expect(html).toContain('aria-label="A棟，3FL 至 5FL，跨 3 層"');
     expect(html).toContain('var(--color-accent)');
+    expect(html).toContain('font-size:var(--font-size-sm)');
+    expect(html).not.toContain('viewBox');
+    expect(html).not.toMatch(/font-size="\d/);
+    expect(html).toContain('width="55%"');
+    expect(html).toContain('x="100%"');
   });
 });

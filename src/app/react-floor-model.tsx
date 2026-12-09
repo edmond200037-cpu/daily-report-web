@@ -22,10 +22,10 @@ export function floorModelRange(startRaw: string, endRaw: string) {
     const bottom = low - 1;
     const top = high + 1;
     const visible = new Set<number>();
-    if (top - bottom + 1 <= 12) {
+    if (top - bottom + 1 <= 8) {
       for (let n = bottom; n <= top; n++) visible.add(n);
     } else {
-      for (let n = 0; n < 4; n++) { visible.add(top - n); visible.add(bottom + n); }
+      for (let n = 0; n < 2; n++) { visible.add(top - n); visible.add(bottom + n); }
       // Keep both sides of the ground line visible even in compressed ranges.
       if (bottom <= -1 && top >= 0) { visible.add(-1); visible.add(0); }
     }
@@ -46,29 +46,30 @@ export function FloorModel({ buildingRaw, startFloorRaw, endFloorRaw }: {
   const building = normalizeBuilding(buildingRaw);
   const title = building ? `${building}棟` : '';
   const summary = [title, [model.start, model.end].filter(Boolean).join(' 至 '), model.count ? `跨 ${model.count} 層` : ''].filter(Boolean).join('，');
-  const roofHeight = model.roofs.length ? 16 : 0;
-  const step = Math.min(24, 116 / Math.max(1, model.rows.length));
+  // No viewBox: SVG user units stay in CSS pixels, including token-sized text.
+  // At most eight rows fit at a readable 14-unit pitch beneath the heading.
+  const step = Math.min(22, 112 / Math.max(1, model.rows.length));
+  const caption = [model.count ? `跨 ${model.count} 層` : '', ...model.roofs, ...(model.rows.length ? model.textOnly : [])].filter(Boolean).join(' · ');
   return (
-    <svg data-floor-model role="img" aria-label={summary || '尚未輸入棟與樓層'} viewBox="0 0 120 176"
-      style={{ width: '100%', height: '100%', minWidth: 0, color: 'var(--color-text-primary)' }}>
-      <text x="60" y="14" textAnchor="middle" fill="currentColor" fontSize="12">
-        {title.length > 10 ? `${title.slice(0, 9)}…` : title}
+    <svg data-floor-model role="img" aria-label={summary || '尚未輸入棟與樓層'}
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', minWidth: 0, color: 'var(--color-text-primary)', fontSize: 'var(--font-size-sm)' }}>
+      <text x="0" y="12" fill="currentColor">
+        {title.length > 6 ? `${title.slice(0, 5)}…` : title}
       </text>
-      <text x="60" y="30" textAnchor="middle" fill="currentColor" fontSize="11">{model.count ? `跨 ${model.count} 層` : ''}</text>
+      <text x="0" y="28" fill="currentColor">{caption}</text>
       {model.roofs.length > 0 && <g>
-        <path d="M 12 49 L 34 37 L 56 49 Z" fill="var(--color-accent)" />
-        <text x="62" y="47" fill="currentColor" fontSize="11">{model.roofs.join('/')}</text>
+        <path d="M 0 36 L 16 30 L 32 36 Z" fill="var(--color-accent)" />
       </g>}
       {model.rows.map((row, index) => {
-        const y = 38 + roofHeight + index * step;
-        if ('gap' in row) return <text key={`gap-${index}`} x="34" y={y + step * .8} textAnchor="middle" fill="currentColor" fontSize="12">⋮</text>;
+        const y = 36 + index * step;
+        if ('gap' in row) return <text key={`gap-${index}`} x="20%" y={y + 11} textAnchor="middle" fill="currentColor">⋮</text>;
         return <g key={row.floor}>
-          <rect x="12" y={y} width="44" height={step - 2} fill={row.selected ? 'var(--color-accent)' : 'var(--color-border)'} opacity={row.selected ? 1 : .35} />
-          <text x="62" y={y + step * .75} fill="currentColor" fontSize="10">{row.label}</text>
-          {row.floor === 1 && <line x1="5" x2="111" y1={y + step - 1} y2={y + step - 1} stroke="var(--color-text-secondary)" strokeDasharray="3 2" />}
+          <rect x="0" y={y} width="55%" height={step - 2} fill={row.selected ? 'var(--color-accent)' : 'var(--color-border)'} opacity={row.selected ? 1 : .35} />
+          <text x="100%" y={y + 11} textAnchor="end" fill="currentColor">{row.label}</text>
+          {row.floor === 1 && <line x1="0" x2="100%" y1={y + step - 1} y2={y + step - 1} stroke="var(--color-text-secondary)" strokeDasharray="3 2" />}
         </g>;
       })}
-      {model.textOnly.map((value, index) => <text key={value} x="60" y={164 + index * 11} textAnchor="middle" fill="currentColor" fontSize="10">{value.length > 16 ? `${value.slice(0, 15)}…` : value}</text>)}
+      {!model.rows.length && model.textOnly.map((value, index) => <text key={value} x="0" y={48 + index * 16} fill="currentColor">{value.length > 12 ? `${value.slice(0, 11)}…` : value}</text>)}
     </svg>
   );
 }
