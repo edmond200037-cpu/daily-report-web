@@ -39,6 +39,8 @@
 
 ## 已知限制
 
+共用工地管理員查看成員與申請人 email，需要正式環境套用 `list_site_people` migration；RPC 尚未部署或讀取失敗時仍顯示 userId，不影響其他工地操作。離開工地前必須同步完所有操作，最後一位管理員須先指定另一位管理員；本機快取清理及保留範圍見 [ADR-021](docs/adr/021-leave-shared-site.md)。正式 OAuth、RPC 與手機實機操作仍需另行驗收。
+
 React + Astryx 遷移進度與各路由狀態見 [ADR-019 頁面遷移狀態](docs/adr/019-astryx-react-ia.md#頁面遷移狀態)。
 
 日報依 [ADR-017](docs/adr/017-daily-single-page.md) 改為四區段一頁到底，日期與工地預設收進頁首按鈕。舊 `activeTab` 欄位保留相容性，UI 已不再使用；正式部署、手機 IME 與共用 Realtime 仍須另行驗收。

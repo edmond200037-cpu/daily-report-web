@@ -4,6 +4,13 @@ import type { SiteRole, SiteSummary } from '../../domain/shared';
 export interface AccessibleSiteMembershipRow { role: SiteRole; sites: { id: string; name: string; join_code: string; created_at: string } | null; }
 export interface JoinRequestSummary { id: string; siteId: string; siteName: string; userId: string; requestedAt: string; }
 export interface SiteMemberSummary { siteId: string; userId: string; role: SiteRole; createdAt: string; }
+export interface SitePerson { userId: string; email: string | null; }
+
+export async function listSitePeople(siteId: string): Promise<SitePerson[]> {
+  const { data, error } = await getSupabaseClient().rpc('list_site_people', { p_site_id: siteId });
+  if (error) throw error;
+  return (data ?? []).map((row: { user_id: string; email: string | null }) => ({ userId: row.user_id, email: row.email }));
+}
 
 export function mapAccessibleSiteMembershipRows(rows: AccessibleSiteMembershipRow[]): SiteSummary[] {
   return rows.flatMap((row) => row.sites ? [{ id: row.sites.id, name: row.sites.name, joinCode: row.sites.join_code, role: row.role, createdAt: row.sites.created_at }] : []);

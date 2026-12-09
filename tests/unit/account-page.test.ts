@@ -2,13 +2,57 @@
 import { appSource } from './helpers/app-source';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { accountMarkup as renderAccountPage, appState } from './helpers/react-settings';
+import { accountMarkup as renderAccountPage, accountDetailsMarkup, appState } from './helpers/react-settings';
 import { oauthRedirectUrl } from '../../src/auth/auth-service';
 import type { SyncOperation } from '../../src/sync/types';
+import type { AccountPageState } from '../../src/account/account-view';
 
 const main = appSource();
+const detailsState = (): AccountPageState => ({
+  auth: { enabled: true, session: null, user: { id: 'owner-1' } as never },
+  sites: [{ id: 'site-1', name: '甲工地', joinCode: 'code', role: 'owner', createdAt: '' }], activeSiteId: 'site-1', pendingCount: 0,
+  requests: [{ id: 'request', siteId: 'site-1', siteName: '甲工地', userId: 'requester', requestedAt: '' }],
+  members: [{ siteId: 'site-1', userId: 'owner-1', role: 'owner', createdAt: '' }],
+  sitePendingCounts: { 'site-1': 0 }, feedback: '', error: '',
+});
 
 describe('共用工地帳號頁', () => {
+  it('管理員看到成員及申請人 email；RPC 未提供資料時退回 userId', () => {
+    const state = detailsState();
+    const fallback = accountDetailsMarkup(state);
+    expect(fallback).toContain('requester'); expect(fallback).toContain('owner-1');
+    state.people = { 'site-1': [{ userId: 'requester', email: 'request@example.com' }, { userId: 'owner-1', email: 'owner@example.com' }] };
+    const html = accountDetailsMarkup(state);
+    expect(html).toContain('request@example.com'); expect(html).toContain('owner@example.com');
+  });
+
+  it('待同步資料與最後一位管理員都會停用離開按鈕', () => {
+    const state = detailsState();
+    let html = accountDetailsMarkup(state);
+    expect(html).toContain('請先把另一位成員設為管理員');
+    expect(html).toMatch(/<button(?=[^>]*data-account-action="leave-site")(?=[^>]*aria-disabled="true")[^>]*>/);
+    state.sites[0].role = 'editor'; state.sitePendingCounts = { 'site-1': 3 };
+    html = accountDetailsMarkup(state);
+    expect(html).toContain('請先同步，還有 3 筆待同步');
+    expect(html).toMatch(/<button(?=[^>]*data-account-action="leave-site")(?=[^>]*aria-disabled="true")[^>]*>/);
+    state.sitePendingCounts = { 'site-1': 0 };
+    expect(accountDetailsMarkup(state)).not.toMatch(/<button(?=[^>]*data-account-action="leave-site")(?=[^>]*aria-disabled="true")[^>]*>/);
+  });
+
+  it.each(['editor', 'viewer'] as const)('%s 看不到管理區，仍可複製加入碼與離開', (role) => {
+    const state = detailsState(); state.sites[0].role = role;
+    const html = accountDetailsMarkup(state);
+    expect(html).not.toContain('待審核申請'); expect(html).not.toContain('現有成員'); expect(html).not.toContain('成員角色');
+    expect(html).toContain('data-account-action="leave-site"'); expect(html).toContain('data-account-action="copy-join-code"');
+  });
+
+  it('只有目前一個工地時隱藏切換，加入建立集中單一入口', () => {
+    const html = renderAccountPage(detailsState());
+    expect(html).not.toContain('data-account-action="select-site"');
+    expect(html).toContain('+ 加入或建立工地'); expect(html).not.toContain('data-account-form=');
+    expect(html.indexOf('目前工地')).toBeLessThan(html.indexOf('我的工地'));
+    expect(html.indexOf('我的工地')).toBeLessThan(html.indexOf('登入帳號'));
+  });
   it('帳號動作期間停用重複操作，結束後恢復控制', () => {
     const state = { auth: { enabled: true, session: null, user: null }, sites: [], activeSiteId: null, pendingCount: 0, requests: [], members: [], feedback: '', error: '' };
     try {
@@ -51,10 +95,9 @@ describe('共用工地帳號頁', () => {
     });
     expect(html).toContain('href="#settings/debug"');
     expect(html).not.toContain('data-account-action="sync-now"');
-    expect(html).toContain('data-account-form="request-join"');
+    expect(html).toContain('+ 加入或建立工地');
     expect(html).toContain('目前使用');
-    expect(html).toContain('<code>a1b2c3d4e5f6</code>');
-    expect(html).toContain('data-account-action="copy-join-code" data-site-id="site-1"');
+    expect(html).not.toContain('data-account-action="copy-join-code"');
     expect(html).not.toContain('data-join-code=');
   });
 
@@ -73,7 +116,7 @@ describe('共用工地帳號頁', () => {
   });
 
   it.each(['owner', 'editor', 'viewer'] as const)('%s 都能查看與複製自己已加入工地的加入碼', (role) => {
-    const html = renderAccountPage({ view: 'account',
+    const html = accountDetailsMarkup({ view: 'account',
       auth: { enabled: true, session: null, user: { id: 'user-1', email: 'member@example.com' } as never },
       sites: [{ id: 'site-1', name: '測試工地', joinCode: 'a1b2c3d4e5f6', role, createdAt: '2026-09-21T00:00:00Z' }],
       activeSiteId: null, pendingCount: 0, requests: [], members: [], feedback: '', error: '',
@@ -83,23 +126,23 @@ describe('共用工地帳號頁', () => {
   });
 
   it.each(['owner', 'editor', 'viewer'] as const)('只有管理員看見共用工地改名入口：%s', (role) => {
-    const html = renderAccountPage({ view: 'account', auth: { enabled: true, session: null, user: { id: 'user-1' } as never }, sites: [{ id: 'site-1', name: '測試工地', joinCode: 'code', role, createdAt: '' }], activeSiteId: 'site-1', pendingCount: 0, requests: [], members: [], feedback: '', error: '' });
+    const html = accountDetailsMarkup({ view: 'account', auth: { enabled: true, session: null, user: { id: 'user-1' } as never }, sites: [{ id: 'site-1', name: '測試工地', joinCode: 'code', role, createdAt: '' }], activeSiteId: 'site-1', pendingCount: 0, requests: [], members: [], feedback: '', error: '' });
     expect(html.includes('aria-label="改名 測試工地"')).toBe(role === 'owner');
   });
 
-  it('管理員保留申請審核與成員角色操作標記', () => {
-    const html = renderAccountPage({ view: 'account',
+  it('管理員保留申請審核並用 Selector 變更成員角色', () => {
+    const html = accountDetailsMarkup({ view: 'account',
       auth: { enabled: true, session: null, user: { id: 'owner-1', email: 'owner@example.com' } as never },
       sites: [{ id: 'site-1', name: '測試工地', joinCode: 'a1b2c3d4e5f6', role: 'owner', createdAt: '2026-09-21T00:00:00Z' }], activeSiteId: 'site-1', pendingCount: 0,
       requests: [{ id: 'request-1', siteId: 'site-1', siteName: '測試工地', userId: 'member-1', requestedAt: '2026-09-21T00:00:00Z' }],
       members: [{ siteId: 'site-1', userId: 'member-1', role: 'editor', createdAt: '2026-09-21T00:00:00Z' }], feedback: '', error: '',
     });
     expect(html).toContain('data-account-action="approve-editor"');
-    expect(html).toContain('data-account-action="role-owner"');
+    expect(html).toContain('role="combobox"');
     expect(html).toContain('data-account-action="remove-member"');
     expect(html).toContain('編輯者');
-    expect(html).toContain('data-account-action="role-editor"');
-    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('成員角色');
+    expect(html).toContain('其他審核操作');
   });
 
   it('共用工地使用設定子頁頁首，並由設定首頁進入', () => {
@@ -171,7 +214,7 @@ describe('共用工地帳號頁', () => {
   });
 
   it('管理員依工地分組申請與成員，群組內不重複工地名稱', () => {
-    const html = renderAccountPage({ view: 'account',
+    const html = accountDetailsMarkup({ view: 'account',
       auth: { enabled: true, session: null, user: { id: 'owner-1', email: 'owner@example.com' } as never },
       sites: [
         { id: 'site-1', name: '甲工地', joinCode: 'a1b2c3d4e5f6', role: 'owner', createdAt: '' },
