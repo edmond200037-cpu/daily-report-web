@@ -5,7 +5,7 @@ import { withActiveSharedSite } from '../../src/daily/report-site';
 import { formatDailyReport } from '../../src/daily/daily-formatter';
 import type { DailyReportV3 } from '../../src/domain/daily';
 
-const draft = (): DailyReportV3 => ({ id: 'current', date: '2026-08-10', siteId: 'site-1', siteNameSnapshot: '測試工地', activeTab: 'engineering', tradeSections: [{ id: 'trade-1', tradeTypeId: null, tradeNameSnapshot: '模板工程', vendorId: null, vendorNameSnapshot: '廠商', workerCount: '3', workItems: [{ id: 'work-1', startFloorRaw: '', startFloorNormalized: null, endFloorRaw: '', endFloorNormalized: null, locationId: null, locationTextSnapshot: '', taskId: null, taskTextSnapshot: '模板組立', note: '', sortOrder: 0, createdAt: '', updatedAt: '' }], materialEntries: [], status: 'complete', sortOrder: 0, createdAt: '', updatedAt: '' }], standaloneMaterialEntries: [], supplies: [], contacts: [], specialItems: [], createdAt: '', updatedAt: '' });
+const draft = (): DailyReportV3 => ({ id: 'current', date: '2026-08-10', siteId: 'site-1', siteNameSnapshot: '測試工地', activeTab: 'engineering', tradeSections: [{ id: 'trade-1', tradeTypeId: null, tradeNameSnapshot: '模板工程', vendorId: null, vendorNameSnapshot: '廠商', workerCount: '3', workItems: [{ id: 'work-1', buildingRaw: '', startFloorRaw: '', startFloorNormalized: null, endFloorRaw: '', endFloorNormalized: null, locationId: null, locationTextSnapshot: '', taskId: null, taskTextSnapshot: '模板組立', note: '', sortOrder: 0, createdAt: '', updatedAt: '' }], materialEntries: [], status: 'complete', sortOrder: 0, createdAt: '', updatedAt: '' }], standaloneMaterialEntries: [], supplies: [], contacts: [], specialItems: [], createdAt: '', updatedAt: '' });
 
 describe('日報定稿契約', () => {
   it('要求日期、工地及所有工種完成後才能定稿', () => {

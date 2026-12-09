@@ -20,3 +20,9 @@
 ## 位置記憶的選填樓層（ADR-016）
 
 `location_memories` 列可帶選填 `startFloorRaw`／`endFloorRaw`（正規化樓層字串，缺省或空字串＝未設定）。只由設定頁手動寫入，自動學習不寫入也不覆蓋；日報選定位置時，僅在工項樓層皆空白時帶入。不改 DB_VERSION，備份格式不變。
+
+## 工項與位置記憶的棟號（ADR-022）
+
+`WorkItem.buildingRaw` 為字串，缺省讀為 `''`；`normalizeBuilding` 去除頭尾空白與末尾「棟」，只存代碼。新增工項、昨日帶入、清空復原、欄位同步與官方輸出均包含它，無樓層亦可填棟號。IndexedDB 只增加物件屬性，不變更 `DB_VERSION`。
+
+位置記憶可帶選填 `buildingRaw?: string`，僅設定頁手動維護，自動學習不讀寫；選定位置時僅填入空白棟號，獨立於樓層套用條件。`memories@2` 備份保留此選填屬性，舊備份仍可讀取。

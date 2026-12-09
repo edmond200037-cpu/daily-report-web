@@ -15,7 +15,7 @@ export function previewTradeEntry(report: DailyReportV3, tradeId: string, pendin
   const trade = report.tradeSections.find((entry) => entry.id === tradeId);
   if (!trade) return '';
   const pending = splitWorkInput(pendingWorkText, true).committed.map((text, index): WorkItem => ({
-    id: `preview-work-${index}`, startFloorRaw: '', startFloorNormalized: null,
+    id: `preview-work-${index}`, buildingRaw: '', startFloorRaw: '', startFloorNormalized: null,
     endFloorRaw: '', endFloorNormalized: null, locationId: null, locationTextSnapshot: '',
     taskId: null, taskTextSnapshot: text, note: '', sortOrder: trade.workItems.length + index,
     createdAt: '', updatedAt: '',

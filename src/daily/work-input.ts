@@ -10,6 +10,7 @@ export function sameWorkNames(trade: TradeSection, value: string, exceptId?: str
   return [...duplicates];
 }
 export function clearWorkItemDetails(work: WorkItem): void {
+  work.buildingRaw = '';
   work.startFloorRaw = ''; work.endFloorRaw = '';
   work.startFloorNormalized = null; work.endFloorNormalized = null;
   work.locationId = null; work.locationTextSnapshot = ''; work.note = '';

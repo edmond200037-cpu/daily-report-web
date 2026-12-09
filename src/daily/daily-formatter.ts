@@ -2,9 +2,10 @@ import type { DailyReportV3, MaterialEntry, TradeSection, WorkItem } from '../do
 import { isPositiveDecimal } from '../shared/decimal';
 import { formatDate } from '../format/date-format';
 import { groupOutputTrades, type OutputTradeGroup } from './daily-output-model';
+import { normalizeBuilding } from './floor';
 import { formatContactTask } from './entry-workflow';
 
-const work = (item: WorkItem): string => `${item.startFloorNormalized || item.startFloorRaw.trim()}${item.endFloorNormalized || item.endFloorRaw.trim() ? `～${item.endFloorNormalized || item.endFloorRaw.trim()}` : ''}${item.locationTextSnapshot.trim()}${item.taskTextSnapshot.trim()}${item.note.trim() ? `；${item.note.trim()}` : ''}`;
+const work = (item: WorkItem): string => `${normalizeBuilding(item.buildingRaw ?? '') ? `${normalizeBuilding(item.buildingRaw)}棟` : ''}${item.startFloorNormalized || item.startFloorRaw.trim()}${item.endFloorNormalized || item.endFloorRaw.trim() ? `～${item.endFloorNormalized || item.endFloorRaw.trim()}` : ''}${item.locationTextSnapshot.trim()}${item.taskTextSnapshot.trim()}${item.note.trim() ? `；${item.note.trim()}` : ''}`;
 // Sum decimal strings exactly so exported totals never contain floating point tails.
 function sumQuantities(quantities: string[]): string {
   const scale = Math.max(...quantities.map((value) => value.split('.')[1]?.length ?? 0));

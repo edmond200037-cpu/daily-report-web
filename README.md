@@ -39,6 +39,8 @@
 
 ## 已知限制
 
+工項棟號的共用同步需正式環境套用 `20261209120000_work_item_building_field.sql`；本次只新增 migration 檔案，未套用正式 Supabase。棟號與位置記憶規則見 [ADR-022](docs/adr/022-work-item-building.md)。
+
 共用工地管理員查看成員與申請人 email，需要正式環境套用 `list_site_people` migration；RPC 尚未部署或讀取失敗時仍顯示 userId，不影響其他工地操作。離開工地前必須同步完所有操作，最後一位管理員須先指定另一位管理員；本機快取清理及保留範圍見 [ADR-021](docs/adr/021-leave-shared-site.md)。正式 OAuth、RPC 與手機實機操作仍需另行驗收。
 
 React + Astryx 遷移進度與各路由狀態見 [ADR-019 頁面遷移狀態](docs/adr/019-astryx-react-ia.md#頁面遷移狀態)。

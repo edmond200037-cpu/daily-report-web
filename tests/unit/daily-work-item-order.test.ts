@@ -5,7 +5,7 @@ import type { DailyReportV3, TradeSection } from '../../src/domain/daily';
 
 beforeAll(() => { Object.assign(globalThis, { window: { clearTimeout, setTimeout } }); });
 
-const work = (id: string, sortOrder: number) => ({ id, startFloorRaw: '', startFloorNormalized: null, endFloorRaw: '', endFloorNormalized: null, locationId: null, locationTextSnapshot: '', taskId: null, taskTextSnapshot: id, note: '', sortOrder, createdAt: '', updatedAt: '' });
+const work = (id: string, sortOrder: number) => ({ id, buildingRaw: '', startFloorRaw: '', startFloorNormalized: null, endFloorRaw: '', endFloorNormalized: null, locationId: null, locationTextSnapshot: '', taskId: null, taskTextSnapshot: id, note: '', sortOrder, createdAt: '', updatedAt: '' });
 const trade = (): TradeSection => ({ id: 't1', tradeTypeId: null, tradeNameSnapshot: '模板工程', vendorId: null, vendorNameSnapshot: '甲廠商', workerCount: '2', workItems: [work('w1', 0), work('w2', 1), work('w3', 2)], materialEntries: [], status: 'complete', sortOrder: 0, createdAt: '', updatedAt: '' });
 const report = (): DailyReportV3 => ({ id: 'current', date: '2026-08-17', siteId: null, siteNameSnapshot: '', activeTab: 'engineering', tradeSections: [trade()], standaloneMaterialEntries: [], supplies: [], contacts: [], specialItems: [], createdAt: '', updatedAt: '' });
 

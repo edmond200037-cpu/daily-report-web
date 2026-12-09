@@ -15,7 +15,7 @@ export function assertSafePayload(value: unknown, depth = 0): void {
   }
 }
 
-const textFields = new Set(['date', 'siteNameSnapshot', 'activeTab', 'tradeNameSnapshot', 'vendorNameSnapshot', 'workerCount', 'safetyCardHolders', 'taskTextSnapshot', 'locationTextSnapshot', 'startFloorRaw', 'endFloorRaw', 'materialTypeSnapshot', 'itemName', 'supplierNameSnapshot', 'quantity', 'unit', 'specification', 'note', 'content', 'name', 'normalizedName', 'pointNameSnapshot', 'measuredAt', 'text', 'normalizedValue']);
+const textFields = new Set(['date', 'siteNameSnapshot', 'activeTab', 'tradeNameSnapshot', 'vendorNameSnapshot', 'workerCount', 'safetyCardHolders', 'taskTextSnapshot', 'locationTextSnapshot', 'buildingRaw', 'startFloorRaw', 'endFloorRaw', 'materialTypeSnapshot', 'itemName', 'supplierNameSnapshot', 'quantity', 'unit', 'specification', 'note', 'content', 'name', 'normalizedName', 'pointNameSnapshot', 'measuredAt', 'text', 'normalizedValue']);
 const arrays = new Set(['tradeSections', 'workItems', 'materialEntries', 'standaloneMaterialEntries', 'supplies', 'contacts', 'items', 'specialItems', 'points', 'logs', 'readings', 'vendors', 'templates']);
 
 /** Validate values actually consumed by renderers, while retaining legacy fields. */

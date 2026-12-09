@@ -40,14 +40,15 @@ export function SettingsHome() {
     <Text>版本 {APP_VERSION}</Text>
   </SettingsFrame>;
 }
-type NameRow = { id: string; name: string; startFloorRaw?: string; endFloorRaw?: string };
+type NameRow = { id: string; name: string; buildingRaw?: string; startFloorRaw?: string; endFloorRaw?: string };
 function NameForm({ label, row, children }: { label: string; row?: NameRow; children?: ReactNode }) {
   const [name, setName] = useState(row?.name ?? '');
+  const [building, setBuilding] = useState(row?.buildingRaw ?? '');
   const [start, setStart] = useState(row?.startFloorRaw ?? '');
   const [end, setEnd] = useState(row?.endFloorRaw ?? '');
   return <form data-settings-form={row ? 'edit' : 'add'}>
     <VStack gap={3}>
-      {settingsState.activeSection === 'locations' && <><Text>這個位置在哪幾層？</Text><TextInput label="起始樓層" htmlName="startFloor" size="lg" value={start} onChange={setStart} /><TextInput label="結束樓層" htmlName="endFloor" size="lg" value={end} onChange={setEnd} /></>}
+      {settingsState.activeSection === 'locations' && <><TextInput label="棟" htmlName="building" size="lg" value={building} onChange={setBuilding} /><Text>這個位置在哪幾層？</Text><TextInput label="起始樓層" htmlName="startFloor" size="lg" value={start} onChange={setStart} /><TextInput label="結束樓層" htmlName="endFloor" size="lg" value={end} onChange={setEnd} /></>}
       <TextInput label={label} htmlName="name" size="lg" value={name} onChange={setName} hasAutoFocus isRequired />
       <Button label="儲存" size="lg" type="submit" variant="primary" />
       <Button label="取消" size="lg" data-settings-action="cancel" />{children}

@@ -1,5 +1,6 @@
 import type { WorkItem } from '../domain/daily';
 import type { NamedMemory } from '../data/daily-repository';
+export const normalizeBuilding = (value: string): string => value.trim().replace(/棟$/, '').trim();
 export function normalizeFloor(value: string): string | null {
   const raw = value.trim().toUpperCase();
   if (!raw || /\s|[^A-Z0-9-]/.test(raw)) return raw ? null : '';
@@ -11,9 +12,10 @@ export function normalizeFloor(value: string): string | null {
 export function comparableFloor(value: string | null): number | null { if (!value) return null; const above = value.match(/^(\d+)FL$/); if (above) return Number(above[1]); const below = value.match(/^B(\d+)F$/); return below ? -Number(below[1]) : null; }
 export const floorRange = (start: string, end: string): string => start && end ? `${start}～${end}` : start || end;
 /** 選定位置記憶：連結位置；樓層兩欄皆空白才帶入記憶的樓層（單日事實不覆蓋）。無符合記憶時只解除連結。 */
-export function applyLocationMemory(work: WorkItem, memory?: Pick<NamedMemory, 'id' | 'name' | 'startFloorRaw' | 'endFloorRaw'>): void {
+export function applyLocationMemory(work: WorkItem, memory?: Pick<NamedMemory, 'id' | 'name' | 'buildingRaw' | 'startFloorRaw' | 'endFloorRaw'>): void {
   if (!memory) { work.locationId = null; return; }
   work.locationId = memory.id; work.locationTextSnapshot = memory.name;
+  if (!normalizeBuilding(work.buildingRaw ?? '')) work.buildingRaw = normalizeBuilding(memory.buildingRaw ?? '');
   if (work.startFloorRaw.trim() || work.endFloorRaw.trim()) return;
   const start = normalizeFloor(memory.startFloorRaw ?? '') || ''; const end = normalizeFloor(memory.endFloorRaw ?? '') || '';
   work.startFloorRaw = start; work.startFloorNormalized = start || null; work.endFloorRaw = end; work.endFloorNormalized = end || null;

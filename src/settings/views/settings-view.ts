@@ -7,7 +7,7 @@ import { renderApp } from '../../main';
 import { settingsState, appState, memoryReviewState } from '../../app/state';
 export const memoryCandidateLabels: Record<MemoryCandidate['kind'], string> = { sites: '工地', trades: '工種', vendors: '廠商', tasks: '工項', locations: '位置', 'material-types': '材料類型', 'material-items': '材料欄位' };
 export const sectionLabels: Array<[DailySettingsSection, string]> = [['trade-tasks', '工種、工項與廠商'], ['locations', '位置'], ['materials', '材料類型'], ['sites', '工地'], ['templates', '特殊事項模板']];
-export const floorRangeText = (row: Pick<NamedMemory, 'startFloorRaw' | 'endFloorRaw'>): string => [row.startFloorRaw, row.endFloorRaw].filter(Boolean).join('～');
+export const floorRangeText = (row: Pick<NamedMemory, 'buildingRaw' | 'startFloorRaw' | 'endFloorRaw'>): string => [row.buildingRaw ? `${row.buildingRaw}棟` : '', [row.startFloorRaw, row.endFloorRaw].filter(Boolean).join('～')].filter(Boolean).join(' ');
 export function debugSnapshot(): Record<string, unknown> {
   const counts = { pending: 0, sending: 0, failed: 0, blocked: 0, conflict: 0 };
   for (const operation of appState.accountSyncOperations) counts[operation.status] += 1;

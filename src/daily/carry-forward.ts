@@ -1,4 +1,5 @@
 import { createDailyDraft, createTrade, createWorkItem, type DailyReportV3, type TradeSection } from '../domain/daily';
+import { normalizeBuilding } from './floor';
 import { normalizeName } from '../format/normalization';
 
 export function carryForwardTrades(source: DailyReportV3): TradeSection[] {
@@ -7,6 +8,7 @@ export function carryForwardTrades(source: DailyReportV3): TradeSection[] {
     safetyCardHolders: '',
     workItems: old.workItems.map((work, order) => ({
       ...createWorkItem(order),
+      buildingRaw: normalizeBuilding(work.buildingRaw ?? ''),
       taskId: work.taskId, taskTextSnapshot: work.taskTextSnapshot,
       locationId: work.locationId, locationTextSnapshot: work.locationTextSnapshot,
       startFloorRaw: work.startFloorRaw, startFloorNormalized: work.startFloorNormalized,

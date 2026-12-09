@@ -20,7 +20,7 @@ export function convertLegacyReport(source, history = false) {
       for (const entry of section.entries ?? []) {
         if (!Array.isArray(entry.workItems)) { next.standaloneMaterialEntries.push(material(entry)); continue; }
         next.tradeSections.push({ ...base, id: entry.id, tradeTypeId: section.tradeTypeId ?? null, tradeNameSnapshot: section.tradeNameSnapshot || '', vendorId: entry.vendorId ?? null, vendorNameSnapshot: entry.vendorNameSnapshot || '', workerCount: String(entry.workerCount ?? ''), status: 'draft', sortOrder: next.tradeSections.length, materialEntries: [],
-          workItems: entry.workItems.map((work, index) => ({ ...base, id: work.id, taskId: null, taskTextSnapshot: work.text || '', locationId: null, locationTextSnapshot: '', startFloorRaw: '', endFloorRaw: '', startFloorNormalized: null, endFloorNormalized: null, note: '', sortOrder: index })) });
+          workItems: entry.workItems.map((work, index) => ({ ...base, id: work.id, taskId: null, taskTextSnapshot: work.text || '', locationId: null, locationTextSnapshot: '', buildingRaw: '', startFloorRaw: '', endFloorRaw: '', startFloorNormalized: null, endFloorNormalized: null, note: '', sortOrder: index })) });
       }
     } else if (section.sectionType === 'material') next.standaloneMaterialEntries.push(material(section.entry));
     else if (section.sectionType === 'contact') for (const item of section.items ?? []) next.contacts.push({ ...base, id: item.id, tradeTypeId: item.tradeTypeId ?? null, tradeNameSnapshot: item.tradeNameSnapshot || '', vendorId: item.vendorId ?? null, vendorNameSnapshot: item.vendorNameSnapshot || '', sortOrder: next.contacts.length,

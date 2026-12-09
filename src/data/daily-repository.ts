@@ -1,4 +1,4 @@
-import { normalizeFloor, comparableFloor } from '../daily/floor';
+import { normalizeFloor, comparableFloor, normalizeBuilding } from '../daily/floor';
 import { assertSafePayload } from '../sync/payload-safety';
 import type { SharedScope } from '../domain/shared';
 import { contactTaskMemoryText } from '../daily/entry-workflow';
@@ -14,7 +14,7 @@ import { buildFieldMutations } from '../sync/field-mutations';
 import { APP_VERSION } from '../version';
 
 export type MemoryStatus = 'candidate' | 'confirmed';
-export interface NamedMemory { id: string; name: string; normalizedName: string; usageCount: number; finalizedUsageCount: number; lastUsedAt: string | null; createdAt: string; updatedAt: string; status: MemoryStatus; manuallyCreated?: boolean; manuallyConfirmed?: boolean; firstUsedAt?: string | null; tradeTypeId?: string; startFloorRaw?: string; endFloorRaw?: string; }
+export interface NamedMemory { id: string; name: string; normalizedName: string; usageCount: number; finalizedUsageCount: number; lastUsedAt: string | null; createdAt: string; updatedAt: string; status: MemoryStatus; manuallyCreated?: boolean; manuallyConfirmed?: boolean; firstUsedAt?: string | null; tradeTypeId?: string; buildingRaw?: string; startFloorRaw?: string; endFloorRaw?: string; }
 export type DailySettingsSection = 'sites' | 'trade-tasks' | 'trades' | 'tasks' | 'vendors' | 'locations' | 'materials' | 'templates' | 'backup';
 export interface SpecialTemplate { id: string; text: string; normalizedName: string; createdAt: string; updatedAt: string; }
 const TEMPLATE_KEY = 'daily_special_templates_v1';
@@ -44,7 +44,7 @@ function normalizeDraft(value: DailyReportV3 | undefined): DailyReportV3 | undef
     if (!trade.vendors) return [trade];
     return trade.vendors.map((vendor, vendorIndex) => ({ id: vendor.id || crypto.randomUUID(), tradeTypeId: trade.tradeTypeId ?? null, tradeNameSnapshot: trade.tradeNameSnapshot ?? '', vendorId: vendor.vendorId ?? null, vendorNameSnapshot: vendor.vendorNameSnapshot ?? '', workerCount: vendor.workerCount ?? '', workItems: vendor.workItems ?? [], materialEntries: [], status: trade.status ?? 'draft', sortOrder: tradeIndex + vendorIndex / 1000, createdAt: vendor.createdAt ?? trade.createdAt ?? timestamp(), updatedAt: vendor.updatedAt ?? trade.updatedAt ?? timestamp() }));
   });
-  value.tradeSections.sort((a, b) => a.sortOrder - b.sortOrder).forEach((trade, index) => { trade.sortOrder = index; trade.tradeTypeId ??= null; trade.vendorId ??= null; trade.vendorNameSnapshot ??= ''; trade.workerCount ??= ''; trade.workItems ??= []; trade.workItems.forEach((work: WorkItem & { locationText?: string }, workIndex) => { work.sortOrder ??= workIndex; work.startFloorRaw ??= ''; work.startFloorNormalized ??= null; work.endFloorRaw ??= ''; work.endFloorNormalized ??= null; work.locationId ??= null; work.locationTextSnapshot ??= work.locationText ?? ''; work.taskId ??= null; delete work.locationText; delete (work as unknown as { locationMode?: unknown }).locationMode; }); });
+  value.tradeSections.sort((a, b) => a.sortOrder - b.sortOrder).forEach((trade, index) => { trade.sortOrder = index; trade.tradeTypeId ??= null; trade.vendorId ??= null; trade.vendorNameSnapshot ??= ''; trade.workerCount ??= ''; trade.workItems ??= []; trade.workItems.forEach((work: WorkItem & { locationText?: string }, workIndex) => { work.sortOrder ??= workIndex; work.buildingRaw = normalizeBuilding(work.buildingRaw ?? ''); work.startFloorRaw ??= ''; work.startFloorNormalized ??= null; work.endFloorRaw ??= ''; work.endFloorNormalized ??= null; work.locationId ??= null; work.locationTextSnapshot ??= work.locationText ?? ''; work.taskId ??= null; delete work.locationText; delete (work as unknown as { locationMode?: unknown }).locationMode; }); });
   value.tradeSections.forEach((trade) => { trade.materialEntries ??= []; });
   value.standaloneMaterialEntries ??= (value.supplies ?? []).map((supply, index): MaterialEntry => ({ id: supply.id || crypto.randomUUID(), entryType: 'normal', connectedTradeSectionId: null, materialTypeId: null, materialTypeSnapshot: supply.type === 'concrete' ? '混凝土' : supply.type === 'clsm' ? 'CLSM' : supply.type === 'rebar' ? '鋼筋' : supply.name, itemName: supply.name || (supply.type === 'concrete' ? '混凝土' : ''), supplierId: null, supplierNameSnapshot: '', quantity: supply.quantity ?? '', unit: supply.unit || (supply.type === 'concrete' ? 'm3' : supply.type === 'clsm' ? '立方' : supply.type === 'rebar' ? '噸' : ''), specification: supply.strength ?? '', note: '', sortOrder: index, createdAt: supply.createdAt ?? timestamp(), updatedAt: supply.updatedAt ?? timestamp() }));
   value.standaloneMaterialEntries.forEach((entry) => { entry.entryType ??= 'normal'; entry.connectedTradeSectionId ??= null; });
@@ -121,6 +121,7 @@ export async function saveDailyDraft(report: DailyReportV3, baseline?: DailyRepo
     const shared = report.shared;
     if (baseline && partitionBefore?.reportDate === report.date && baseline.date === report.date) report = mergeEditorIntent(partitionBefore.report, baseline, report);
     if (scope) report.shared ??= shared;
+    report.tradeSections.forEach((trade) => trade.workItems.forEach((work) => { work.buildingRaw = normalizeBuilding(work.buildingRaw ?? ''); }));
     refreshCompleteness(report);
     tx.objectStore('live_report_draft').put(report);
     const partition: DraftPartition = { id: partitionIdValue, userId: scope?.userId ?? null, siteId: scope?.siteId ?? null, reportDate: report.date, report: structuredClone(report), updatedAt: now() };
@@ -230,7 +231,8 @@ async function mutateActiveDraft(tx: IDBTransaction, scope: SharedScope | null, 
   }
   return draft;
 }
-export async function saveMemory(kind: 'sites' | 'trades' | 'vendors' | 'tasks' | 'locations', value: string, tradeTypeId?: string, editingId?: string, floors?: Pick<NamedMemory, 'startFloorRaw' | 'endFloorRaw'>): Promise<void> {
+export async function saveMemory(kind: 'sites' | 'trades' | 'vendors' | 'tasks' | 'locations', value: string, tradeTypeId?: string, editingId?: string, floors?: Pick<NamedMemory, 'buildingRaw' | 'startFloorRaw' | 'endFloorRaw'>): Promise<void> {
+  if (floors?.buildingRaw !== undefined) floors = { ...floors, buildingRaw: normalizeBuilding(floors.buildingRaw) };
   const error = validateText(value, 50); if (error) throw new Error(error); const store = ({ sites: 'sites', trades: 'trade_types', vendors: 'trade_vendors', tasks: 'trade_tasks', locations: 'location_memories' } as const)[kind]; const normalizedName = normalizeName(value); const scope = await loadActiveSharedScope(); const database = await db();
   try { const tx = database.transaction([store, 'live_report_draft', 'draft_partitions', 'sync_outbox'], 'readwrite'); const records = await request(tx.objectStore(store).getAll()) as NamedMemory[]; if (records.some((row) => row.id !== editingId && row.normalizedName === normalizedName && (!tradeTypeId || row.tradeTypeId === tradeTypeId))) throw new Error('此名稱已存在。'); const current = editingId ? records.find((row) => row.id === editingId) : undefined; const stamp = now(); const row: NamedMemory = current ? { ...current, status: 'confirmed', name: cleanName(value), normalizedName, manuallyConfirmed: true, updatedAt: stamp, ...floors } : { id: crypto.randomUUID(), name: cleanName(value), normalizedName, usageCount: 0, finalizedUsageCount: 0, lastUsedAt: null, createdAt: stamp, updatedAt: stamp, status: 'confirmed', manuallyCreated: true, manuallyConfirmed: true, firstUsedAt: null, ...(tradeTypeId ? { tradeTypeId } : {}), ...floors }; tx.objectStore(store).put(row);
     if (current) await mutateActiveDraft(tx, scope, draft => syncRename(draft, kind, current.id, row.name));
@@ -238,11 +240,11 @@ export async function saveMemory(kind: 'sites' | 'trades' | 'vendors' | 'tasks' 
   } finally { database.close(); }
 }
 /** 位置記憶可手動附帶起訖樓層（正規化字串，空字串＝未設定）；自動學習路徑不會寫入樓層。 */
-export async function saveLocationMemory(name: string, startFloorRaw: string, endFloorRaw: string, editingId?: string): Promise<void> {
+export async function saveLocationMemory(name: string, startFloorRaw: string, endFloorRaw: string, editingId?: string, buildingRaw = ''): Promise<void> {
   let start = normalizeFloor(startFloorRaw); let end = normalizeFloor(endFloorRaw);
   if (start === null || end === null) throw new Error('樓層格式不正確，請輸入數字、B格式，或 RF／PH／MF／R1～R9。');
   const a = comparableFloor(start || null); const b = comparableFloor(end || null); if (a !== null && b !== null && a > b) [start, end] = [end, start];
-  await saveMemory('locations', name, undefined, editingId, { startFloorRaw: start, endFloorRaw: end });
+  await saveMemory('locations', name, undefined, editingId, { buildingRaw: normalizeBuilding(buildingRaw), startFloorRaw: start, endFloorRaw: end });
 }
 /** Selects a confirmed site when available; free daily input remains a draft snapshot. */
 export async function selectSiteMemory(report: DailyReportV3, value: string): Promise<{ report: DailyReportV3; site: NamedMemory }> {
@@ -299,7 +301,7 @@ function validNamedMemory(row: unknown): row is NamedMemory { return isRecord(ro
 function validMaterialType(row: unknown): row is MaterialType { return isRecord(row) && typeof row.name === 'string' && Boolean(cleanName(row.name)); }
 function normalized(row: object, field = 'name'): string { const value = (row as Record<string, unknown>)[field]; return typeof value === 'string' ? normalizeName(value) : ''; }
 function importedStatus(row: object, schemaVersion: 1 | 2): MemoryStatus { return schemaVersion === 1 ? 'confirmed' : (row as { status?: unknown }).status === 'candidate' ? 'candidate' : 'confirmed'; }
-function copyNamedMemory(row: NamedMemory, id: string, stamp: string, schemaVersion: 1 | 2, tradeTypeId?: string): NamedMemory { return { ...row, id, name: cleanName(row.name), normalizedName: normalizeName(row.name), tradeTypeId, status: importedStatus(row, schemaVersion), usageCount: Number(row.usageCount) || 0, finalizedUsageCount: Number(row.finalizedUsageCount) || 0, lastUsedAt: row.lastUsedAt ?? null, createdAt: row.createdAt || stamp, updatedAt: stamp }; }
+function copyNamedMemory(row: NamedMemory, id: string, stamp: string, schemaVersion: 1 | 2, tradeTypeId?: string): NamedMemory { return { ...row, ...(row.buildingRaw !== undefined ? { buildingRaw: normalizeBuilding(row.buildingRaw) } : {}), id, name: cleanName(row.name), normalizedName: normalizeName(row.name), tradeTypeId, status: importedStatus(row, schemaVersion), usageCount: Number(row.usageCount) || 0, finalizedUsageCount: Number(row.finalizedUsageCount) || 0, lastUsedAt: row.lastUsedAt ?? null, createdAt: row.createdAt || stamp, updatedAt: stamp }; }
 
 /** Merges memory master data only; daily drafts, final reports, and water rows are never opened. */
 export async function mergeMemoryBackup(raw: unknown): Promise<MemoryMergeSummary> {

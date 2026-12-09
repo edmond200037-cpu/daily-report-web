@@ -1,6 +1,6 @@
 begin;
 
-select plan(20);
+select plan(25);
 select has_table('public', 'site_members', 'site_members exists');
 select has_table('public', 'daily_drafts', 'daily_drafts exists');
 select has_table('public', 'memory_entries', 'memory_entries exists');
@@ -21,6 +21,12 @@ select function_privs_are('public', 'approve_site_member', array['uuid','text'],
 select function_privs_are('public', 'apply_memory_entry_mutation', array['uuid','uuid','bigint','jsonb'], 'authenticated', array['EXECUTE'], 'members can invoke entry RPC; RPC checks role');
 select function_privs_are('public', 'apply_memory_entry_mutation', array['uuid','uuid','bigint','jsonb'], 'anon', array[]::text[], 'anonymous users cannot invoke entry RPC');
 select function_privs_are('public', 'apply_memory_snapshot_mutation', array['uuid','uuid','bigint','jsonb'], 'authenticated', array[]::text[], 'old snapshot writes are disabled');
+
+select function_privs_are('public', 'audit_assert_changes', array['text','jsonb'], 'anon', array[]::text[], 'anonymous users cannot validate changes');
+select function_privs_are('public', 'audit_assert_changes', array['text','jsonb'], 'authenticated', array['EXECUTE'], 'authenticated can validate changes');
+select lives_ok($$select public.audit_assert_changes('daily', '[{"collection":"workItems","op":"upsert","parentId":"t1","id":"w1","value":{"id":"w1","buildingRaw":"A"}}]'::jsonb)$$, 'work upsert allows building');
+select lives_ok($$select public.audit_assert_changes('daily', '[{"collection":"workItems","op":"set","parentId":"t1","id":"w1","field":"buildingRaw","value":"2"}]'::jsonb)$$, 'work field set allows building');
+select throws_ok($$select public.audit_assert_changes('daily', '[{"collection":"workItems","op":"set","parentId":"t1","id":"w1","field":"buildingRaw","value":2}]'::jsonb)$$, '22023', 'expected text', 'building rejects non-text');
 
 select * from finish();
 rollback;

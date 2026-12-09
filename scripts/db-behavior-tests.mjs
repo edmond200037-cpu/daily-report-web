@@ -30,7 +30,7 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
   const daily = (client, date, changes, mutation = randomUUID(), entity = randomUUID()) => rpc(client, 'apply_daily_field_mutation', [site, mutation, entity, date, JSON.stringify(changes)]);
   const water = (client, changes, mutation = randomUUID()) => rpc(client, 'apply_water_field_mutation', [site, mutation, JSON.stringify(changes)]);
   const trade = (id, name = '模板') => ({ id, tradeTypeId: null, tradeNameSnapshot: name, vendorId: null, vendorNameSnapshot: '甲', workerCount: '2', status: 'draft', sortOrder: 0, workItems: [], materialEntries: [], createdAt: '', updatedAt: '' });
-  const work = (id, text) => ({ id, startFloorRaw: '', startFloorNormalized: null, endFloorRaw: '', endFloorNormalized: null, locationId: null, locationTextSnapshot: '', taskId: null, taskTextSnapshot: text, note: '', sortOrder: 0, createdAt: '', updatedAt: '' });
+  const work = (id, text) => ({ id, buildingRaw: '', startFloorRaw: '', startFloorNormalized: null, endFloorRaw: '', endFloorNormalized: null, locationId: null, locationTextSnapshot: '', taskId: null, taskTextSnapshot: text, note: '', sortOrder: 0, createdAt: '', updatedAt: '' });
   const upsert = (collection, value, parentId) => ({ op: 'upsert', collection, id: value.id ?? value.pointId, value, ...(parentId ? { parentId } : {}) });
 
   // A held site lock makes both real connections wait before either first write.
@@ -267,6 +267,20 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
       assert.deepEqual((await payload()).tradeSections, [entry]);
       assert.equal((await daily(sessions.editor, date, [{ op: 'set', collection: 'tradeSections', id, field: 'safetyCardHolders', value: '0' }])).status, 'applied');
       assert.deepEqual((await payload()).tradeSections, [{ ...entry, safetyCardHolders: '0' }]);
+    });
+    await check('building field accepts nested upsert, work upsert and set, rejects invalid values', async () => {
+      const id = randomUUID(), wid = randomUUID(), date = '2026-12-10';
+      const entry = { ...trade(id), workItems: [{ ...work(wid, '綁筋'), buildingRaw: 'A' }] };
+      await daily(sessions.editor, date, [upsert('tradeSections', entry)]);
+      const payload = async () => (await admin.query('select payload from public.daily_drafts where site_id=$1 and report_date=$2', [site, date])).rows[0].payload;
+      assert.equal((await payload()).tradeSections[0].workItems[0].buildingRaw, 'A');
+      const change = { op: 'set', collection: 'workItems', parentId: id, id: wid, field: 'buildingRaw', value: '2' };
+      await daily(sessions.editor, date, [change]);
+      assert.equal((await payload()).tradeSections[0].workItems[0].buildingRaw, '2');
+      await daily(sessions.editor, date, [{ ...upsert('workItems', { ...work(wid, '綁筋'), buildingRaw: '' }), parentId: id }]);
+      assert.equal((await payload()).tradeSections[0].workItems[0].buildingRaw, '');
+      await denied(() => daily(sessions.editor, date, [{ ...change, value: 2 }]), '22023');
+      await denied(() => daily(sessions.editor, date, [{ ...change, field: 'unknownBuilding' }]), '22023');
     });
     await check('unknown trade fields are still rejected for upsert and set', async () => {
       const id = randomUUID(), date = '2026-12-09';

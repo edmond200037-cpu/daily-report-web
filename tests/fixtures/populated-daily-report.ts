@@ -9,6 +9,7 @@ const workItem = (
   overrides: Partial<WorkItem> = {},
 ): WorkItem => ({
   id,
+  buildingRaw: '',
   startFloorRaw: '',
   startFloorNormalized: null,
   endFloorRaw: '',
