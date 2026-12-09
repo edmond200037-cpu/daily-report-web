@@ -24,16 +24,16 @@ export function WaterPointsSettings() {
     finally { setBusy(false); }
   };
   const edit = (point: Point) => { setEditing(point); setName(point.name); };
-  return <SettingsFrame title="水位井位">
+  return <SettingsFrame title="水位井位" showReadOnlyNotice>
     <Text>刪除井位只影響後續輸入；既有歷史紀錄保留名稱快照。</Text>
     {error && <Text role="alert">{error}</Text>}
-    <Button label="新增井位" size="lg" isDisabled={busy || isReadOnlySite()} onClick={() => edit({ id: '', name: '' })} />
-    {editing && <form onSubmit={(event) => { event.preventDefault(); void run(() => savePoint(name, editing.id || undefined)); }}><VStack gap={3}>
+    {!isReadOnlySite() && <Button label="新增井位" size="lg" isDisabled={busy || isReadOnlySite()} onClick={() => edit({ id: '', name: '' })} />}
+    {!isReadOnlySite() && editing && <form onSubmit={(event) => { event.preventDefault(); void run(() => savePoint(name, editing.id || undefined)); }}><VStack gap={3}>
       <TextInput label="井位名稱" size="lg" value={name} onChange={setName} hasAutoFocus isRequired isDisabled={busy} />
       <Button label="儲存" size="lg" type="submit" isDisabled={busy} /><Button label="取消" size="lg" isDisabled={busy} onClick={() => setEditing(null)} />
       {editing.id && <Button label="刪除井位" size="lg" variant="destructive" isDisabled={busy} clickAction={async () => { if (await confirmAction('刪除井位只影響後續輸入，不會刪除歷史讀值。確定刪除？')) await run(() => deletePoint(editing.id)); }} />}
     </VStack></form>}
-    <List hasDividers>{points.map((point) => <ListItem key={point.id} label={point.name} endContent={<Button label={`編輯${point.name}`} size="lg" isDisabled={busy || isReadOnlySite()} onClick={() => edit(point)} />} />)}</List>
+    <List hasDividers>{points.map((point) => <ListItem key={point.id} label={point.name} endContent={!isReadOnlySite() && <Button label={`編輯${point.name}`} size="lg" isDisabled={busy || isReadOnlySite()} onClick={() => edit(point)} />} />)}</List>
     {!points.length && <Text>尚無井位。</Text>}
   </SettingsFrame>;
 }

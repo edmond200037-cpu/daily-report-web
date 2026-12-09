@@ -19,6 +19,7 @@ import { selectSharedSiteFromWorkspace } from '../account/account-controller';
 import { selectDailySite } from '../daily/views/daily-entry';
 import { handleDailyAction } from '../daily/views/daily-events';
 import { isReadOnlySite } from './sync-runtime';
+import { ReadOnlyNotice } from './react-read-only';
 import { formatDailyReport } from '../daily/daily-formatter';
 import { formatSafetyCardReport, safetyCardIssues } from '../daily/safety-card-formatter';
 import { validateTrade, validateWorkerCount } from '../daily/daily-validator';
@@ -77,6 +78,7 @@ export function DailyContext() {
   const needsSite = !report.siteNameSnapshot;
   return <VStack gap={2} padding={4} as="header" className="daily-context">
     <VisuallyHidden as="h1">施工日報</VisuallyHidden>
+    <ReadOnlyNotice />
     <HStack gap={2} vAlign="center" hAlign="between">
       {/* The summary text shrinks and truncates; the button never does. */}
       <VStack style={{ minWidth: 0 }}><Text maxLines={2}>{formatDate(report.date)}{report.siteNameSnapshot ? ` · ${report.siteNameSnapshot}` : ''} · <output data-save-status data-state={appState.dailySaveState}>{dailySyncLabel()}</output></Text></VStack>
@@ -118,7 +120,7 @@ export function DailyReview() {
         <Heading level={2}>檢查與預覽</Heading>
         <List hasDividers>{drafts.map((trade) => <ListItem key={trade.id} label={trade.tradeNameSnapshot || '施工紀錄'}
           description={validateTrade(trade, appState.daily.linkedMaterialEntries(trade.id))[0]?.message ?? '請整理重複廠商'}
-          endContent={<Button label="補填" data-daily-action="fix-entry" data-id={trade.id} size="lg" clickAction={async () => {
+          endContent={!isReadOnlySite() && <Button label="補填" data-daily-action="fix-entry" data-id={trade.id} size="lg" clickAction={async () => {
             const issue = validateTrade(trade, appState.daily.linkedMaterialEntries(trade.id))[0]?.field;
             await dispatchDailyAction('fix-entry', trade.id);
             const field = issue === 'vendor' ? 'vendorNameSnapshot' : issue === 'workerCount' ? 'workerCount' : issue === 'trade' ? 'tradeNameSnapshot' : '';
@@ -133,7 +135,7 @@ export function DailyReview() {
           const trade = report.tradeSections.find((entry) => entry.id === issue.tradeId)!;
           return <ListItem key={trade.id} label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot}`}
             description={issue.message}
-            endContent={<Button label="填寫" data-daily-action="fix-entry" data-id={trade.id} data-field="safetyCardHolders" size="lg" isDisabled={locked || isReadOnlySite()} clickAction={async () => {
+            endContent={!isReadOnlySite() && <Button label="填寫" data-daily-action="fix-entry" data-id={trade.id} data-field="safetyCardHolders" size="lg" isDisabled={locked || isReadOnlySite()} clickAction={async () => {
               await dispatchDailyAction('fix-entry', trade.id, 'safetyCardHolders');
               finalFocusRef.current = app.querySelector<HTMLElement>(`[data-trade-editor="${CSS.escape(trade.id)}"] [data-daily-field="safetyCardHolders"]`);
               changeOpen(false);
@@ -144,8 +146,8 @@ export function DailyReview() {
       </VStack></LayoutContent>} footer={<LayoutFooter hasDivider padding={4} label="預覽固定操作"><VStack gap={2}>
         <Button label="複製日報文字" size="lg" isDisabled={unavailable || !complete || locked} clickAction={() => dispatchDailyAction('copy')} data-daily-action="copy" />
         <Button label="複製職安卡" size="lg" isDisabled={!safetyPreview || safetyIssues.some((issue) => issue.kind === 'invalid') || locked} clickAction={() => dispatchDailyAction('copy-safety-card')} data-daily-action="copy-safety-card" />
-        <Button label="定稿並複製（草稿保留）" size="lg" variant="primary" data-daily-action="finalize" isDisabled={unavailable || !complete || locked || isReadOnlySite()}
-          clickAction={() => dispatchDailyAction('finalize')} />
+        {!isReadOnlySite() && <Button label="定稿並複製（草稿保留）" size="lg" variant="primary" data-daily-action="finalize" isDisabled={unavailable || !complete || locked || isReadOnlySite()}
+          clickAction={() => dispatchDailyAction('finalize')} />}
         <output className="daily-output__feedback">{appState.dailyCopyFeedback}</output>
         <Button label="關閉預覽" size="lg" onClick={() => changeOpen(false)} />
       </VStack></LayoutFooter>} />

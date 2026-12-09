@@ -43,6 +43,7 @@ function useCurrentSection(): [DailySection, (section: DailySection) => void] {
 export function DailyAddBar() {
   const [current, press] = useCurrentSection();
   const disabled = isReadOnlySite() || appState.dateSwitching || appState.workspaceSwitching;
+  if (isReadOnlySite()) return null;
   return <VStack padding={2} data-daily-add-bar role="toolbar" aria-label="快速新增"><Grid columns={4} gap={2}>
     {buttons.map((item) => <Button key={item.section} label={item.label} size="lg" width="100%"
       variant={current === item.section ? 'primary' : 'secondary'} aria-current={current === item.section ? 'true' : undefined}

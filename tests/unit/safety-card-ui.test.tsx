@@ -119,8 +119,9 @@ describe('職安卡填寫與複製介面', () => {
     appState.daily.report.tradeSections.push({ ...structuredClone(appState.daily.report.tradeSections[0]), id: 'missing', safetyCardHolders: '' });
     appState.accountActiveSiteId = 'viewer-site'; appState.accountActiveSiteRole = 'viewer';
     renderReview(); expect(copy().isDisabled).toBe(false);
+    controls.inputs.clear();
     renderToStaticMarkup(<DailyInputs />);
-    expect(controls.inputs.get('職安卡取得人數').isDisabled).toBe(true);
+    expect(controls.inputs.has('職安卡取得人數')).toBe(false);
     appState.workspaceSwitching = true;
     renderReview(); expect(copy().isDisabled).toBe(true);
   });
