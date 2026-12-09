@@ -881,6 +881,25 @@ function EditorSheet({ label, isOpen, onClose, footer, children }: { label: stri
   );
 }
 
+function ReadOnlyDailyEntries() {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const report = appState.daily.report;
+  const groups = [
+    { key: 'trade', label: '施工紀錄', rows: report.tradeSections.map((trade) => ({ id: trade.id, label: `${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`, text: previewTradeEntry(report, trade.id) })) },
+    { key: 'material', label: '進料', rows: report.standaloneMaterialEntries.map((entry) => ({ id: entry.id, label: `${entry.materialTypeSnapshot} ${entry.itemName} ${entry.quantity} ${entry.unit} ${entry.supplierNameSnapshot}`, text: previewMaterialEntry(report, entry) || '獨立進料尚未連接工種，不會輸出到日報。' })) },
+    { key: 'contact', label: '聯絡事項', rows: report.contacts.map((contact) => ({ id: contact.id, label: `${contact.tradeNameSnapshot}｜${contact.vendorNameSnapshot}`, text: previewContactEntry(report, editContactEntry(contact, report.date)) })) },
+    { key: 'special', label: '特殊事項', rows: report.specialItems.map((item) => ({ id: item.id, label: item.content.trim() || '（尚未填寫）', text: item.content })) },
+  ];
+  return <VStack gap={6} padding={4}>{groups.map((group) => <VStack key={group.key} gap={3} as="section" aria-label={group.label} data-daily-section={group.key}>
+    <Heading level={2}>{group.label}</Heading>
+    <List hasDividers>{group.rows.map((row) => {
+      const key = `${group.key}:${row.id}`;
+      return <ListItem key={row.id} label={<Button label={row.label} size="lg" variant="ghost" aria-expanded={expanded === key} onClick={() => setExpanded(expanded === key ? null : key)} />}
+        description={expanded === key ? <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{row.text}</pre> : undefined} />;
+    })}</List>
+  </VStack>)}</VStack>;
+}
+
 export function DailyInputs() {
   useAppVersion();
   const [specialId, setSpecialId] = useState<string | null>(null);
@@ -1077,6 +1096,7 @@ export function DailyInputs() {
                       else run();
                     }}
                   />);
+  if (isReadOnlySite()) return <ReadOnlyDailyEntries />;
   return (
     <VStack
       ref={rootRef}
