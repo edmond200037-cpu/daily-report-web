@@ -35,7 +35,7 @@ export function SharedSiteDetails({ state, site }: { state: AccountPageState; si
     <Heading level={2}>{site.name}</Heading>
     <Text>{siteRoleLabel(site.role)}</Text>
     <Text>加入碼：<code>{site.joinCode}</code></Text>
-    <Button label={`複製 ${site.name} 加入碼`} size="lg" data-account-action="copy-join-code" data-site-id={site.id} isDisabled={appState.accountActionBusy} />
+    <Button label="複製加入碼" aria-label={`複製 ${site.name} 加入碼`} size="lg" data-account-action="copy-join-code" data-site-id={site.id} isDisabled={appState.accountActionBusy} />
     {site.role === 'owner' && <VStack gap={3} as="section" id={`account-admin-${site.id}`}>
       <RenameSiteSheet site={site} isDisabled={appState.accountActionBusy} />
       <Heading level={3}>待審核申請</Heading>

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { TabList, Tab } from '@astryxdesign/core/TabList';
 import { VStack } from '@astryxdesign/core/VStack';
+import { HStack } from '@astryxdesign/core/HStack';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -41,10 +42,15 @@ export function SharedSiteContent({ state }: { state: AccountPageState }) {
     <Heading level={2}>目前工地</Heading>
     <Text>{active ? `${active.name} · ${siteRoleLabel(active.role)} · 目前使用` : '尚未選擇共用工地'}</Text>
     <Heading level={2}>我的工地</Heading>
-    <List hasDividers>{state.sites.map((site) => <ListItem key={site.id} label={<VStack gap={2}>
-      <Button label={`${site.name}｜${siteRoleLabel(site.role)}${site.id === state.activeSiteId ? ' · 使用中' : ''}${site.role === 'owner' ? ` · 待審核 ${state.requests.filter((row) => row.siteId === site.id).length} 筆` : ''}`} variant="ghost" size="lg" onClick={(event) => { siteTrigger.current = event.currentTarget; setSiteId(site.id); }} />
-      {(state.sites.length > 1 || !active) && action(site.id === state.activeSiteId ? '使用中' : '切換', 'select-site', { 'data-site-id': site.id }, site.id === state.activeSiteId)}
-    </VStack>} />)}</List>
+    <List hasDividers>{state.sites.map((site) => <ListItem key={site.id}
+      label={<Text style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{site.name}</Text>}
+      description={<VStack gap={2}>
+        <Text style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{siteRoleLabel(site.role)}{site.id === state.activeSiteId ? ' · 使用中' : ''}{site.role === 'owner' ? ` · 待審核 ${state.requests.filter((row) => row.siteId === site.id).length} 筆` : ''}</Text>
+        <HStack gap={2}>
+          <Button label={site.role === 'owner' ? '管理 ›' : '詳情 ›'} aria-label={`${site.role === 'owner' ? '管理' : '詳情'} ${site.name}`} size="lg" onClick={(event) => { siteTrigger.current = event.currentTarget; setSiteId(site.id); }} />
+          {(state.sites.length > 1 || !active) && action(site.id === state.activeSiteId ? '使用中' : '切換', 'select-site', { 'data-site-id': site.id }, site.id === state.activeSiteId)}
+        </HStack>
+      </VStack>} />)}</List>
     {!state.sites.length ? <><Text>目前還沒有可使用的工地。</Text><AccountForm kind="request-join" /><AccountForm kind="create-site" /></> : <Button label="+ 加入或建立工地" size="lg" ref={joinTrigger} onClick={() => { setTab('join'); setJoinOpen(true); }} />}
     <Text>登入帳號：{user.email ?? user.id}</Text>{action('登出', 'sign-out')}
     <Button label="同步問題請前往同步診斷" href="#settings/debug" size="lg" />
