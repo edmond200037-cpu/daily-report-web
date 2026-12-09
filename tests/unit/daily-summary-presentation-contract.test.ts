@@ -90,13 +90,14 @@ describe('React 日報資料列契約', () => {
       daily.expandedId = trade.id;
     });
     const source = readFileSync(new URL('../../src/app/react-daily-inputs.tsx', import.meta.url), 'utf8');
-    expect(source).toContain('<List edge="flush" hasDividers reorderable={reorderable}>');
+    expect(source).toContain('<List edge="flush" hasDividers reorderable={reorderable}');
     expect(source).toContain("handle.style.minWidth = 'var(--spacing-12)'");
     expect(source).toContain("handle.style.minHeight = 'var(--spacing-12)'");
     const workList = html.match(/<ul\b[^>]*>[\s\S]*?data-inline-work=[\s\S]*?<\/ul>/)?.[0];
     expect(workList).toBeDefined();
     expect(workList).toContain('data-inline-work=');
     expect(workList).toContain('data-astryx-list-reorder');
+    expect(workList).toContain('width:calc(100% + var(--spacing-4))');
   });
   it('進料使用 Selector 表達單一連接', () => {
     const html = dailyMarkup((daily) => {

@@ -48,7 +48,6 @@ import {
 import { splitWorkInput } from '../daily/input-workflow';
 import { previewTradeEntry, previewMaterialEntry, previewContactEntry } from '../daily/entry-preview';
 import { canRestoreDetails, snapshotDetails, workDetailFields, workUndoScope } from '../daily/work-detail-undo';
-import { FloorModel } from './react-floor-model';
 import { applyLocationMemory, normalizeBuilding, normalizeFloor } from '../daily/floor';
 import { discardMaterialEditor, duplicateMaterialEditor, materialDirty, startMaterialEditor } from '../daily/views/material-view';
 import { discardContactEditor, startContactEntry } from '../daily/views/contact-view';
@@ -124,11 +123,6 @@ function interceptHandleTap(root: HTMLElement, onTap?: (handle: HTMLElement) => 
   };
 }
 
-const inlineFloorField = {
-  display: 'grid', gridTemplateColumns: '4em minmax(0, 1fr)',
-  alignItems: 'center', gap: 'var(--spacing-1)', minWidth: 0,
-};
-
 function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
   const [details, setDetails] = useState(false);
   const showToast = useToast();
@@ -149,12 +143,16 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
     if (handle) {
       handle.style.minWidth = 'var(--spacing-12)';
       handle.style.minHeight = 'var(--spacing-12)';
+      // Reserve the handle only beside the task input, leaving details full width.
+      handle.style.position = 'absolute';
+      handle.style.insetBlockStart = 'var(--spacing-2)';
+      handle.style.insetInlineEnd = '0';
     }
     return interceptHandleTap(li, () => setDetails((open) => !open));
   }, []);
   return (
     <VStack gap={2} data-work={work.id} ref={rowRef}>
-      <HStack gap={1} vAlign="center">
+      <HStack gap={1} vAlign="center" style={{ paddingInlineEnd: 'calc(var(--spacing-12) + var(--spacing-2))' }}>
         <TextInput
           label="工項"
           isLabelHidden
@@ -172,79 +170,69 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
       </HStack>
       {details && (
         <VStack gap={2} data-work-details>
-          <HStack gap={2} vAlign="stretch" data-work-floor-layout>
-            <VStack gap={2} style={{ flex: '0 1 55%', minWidth: 0 }}>
-              <HStack gap={1} vAlign="center">
-                <TextInput
-                  label="棟"
-                  size="lg"
-                  width="100%"
-                  containerStyle={inlineFloorField}
-                  value={work.buildingRaw}
-                  isDisabled={locked()}
-                  onChange={(value) => edit(() => { work.buildingRaw = value; })}
-                  onBlur={() => {
-                    const value = normalizeBuilding(work.buildingRaw);
-                    if (value !== work.buildingRaw) edit(() => { work.buildingRaw = value; });
-                  }}
-                />
-                <Text>棟</Text>
-              </HStack>
-              <TextInput
-                label="起始樓層"
-                size="lg"
-                width="100%"
-                containerStyle={inlineFloorField}
-                inputMode="text"
-                autoCapitalize="characters"
-                hasAutoCorrect={false}
-                hasSpellCheck={false}
-                isDisabled={locked()}
-                value={work.startFloorRaw}
-                onChange={(value) =>
+          <Grid columns={3} gap={2} data-work-floor-layout>
+            <TextInput
+              label="棟"
+              size="lg"
+              width="100%"
+              placeholder="如 A"
+              value={work.buildingRaw}
+              isDisabled={locked()}
+              onChange={(value) => edit(() => { work.buildingRaw = value; })}
+              onBlur={() => {
+                const value = normalizeBuilding(work.buildingRaw);
+                if (value !== work.buildingRaw) edit(() => { work.buildingRaw = value; });
+              }}
+            />
+            <TextInput
+              label="起始樓層"
+              size="lg"
+              width="100%"
+              inputMode="text"
+              autoCapitalize="characters"
+              hasAutoCorrect={false}
+              hasSpellCheck={false}
+              isDisabled={locked()}
+              value={work.startFloorRaw}
+              onChange={(value) =>
+                edit(() => {
+                  work.startFloorRaw = value;
+                  work.startFloorNormalized = normalizeFloor(value);
+                })
+              }
+              onBlur={() => {
+                const value = normalizeFloor(work.startFloorRaw);
+                if (value !== null && value !== work.startFloorRaw)
                   edit(() => {
                     work.startFloorRaw = value;
-                    work.startFloorNormalized = normalizeFloor(value);
-                  })
-                }
-                onBlur={() => {
-                  const value = normalizeFloor(work.startFloorRaw);
-                  if (value !== null && value !== work.startFloorRaw)
-                    edit(() => {
-                      work.startFloorRaw = value;
-                    });
-                }}
-              />
-              <TextInput
-                label="結束樓層"
-                size="lg"
-                width="100%"
-                containerStyle={inlineFloorField}
-                inputMode="text"
-                autoCapitalize="characters"
-                hasAutoCorrect={false}
-                hasSpellCheck={false}
-                isDisabled={locked()}
-                value={work.endFloorRaw}
-                onChange={(value) =>
+                  });
+              }}
+            />
+            <TextInput
+              label="結束樓層"
+              size="lg"
+              width="100%"
+              inputMode="text"
+              autoCapitalize="characters"
+              hasAutoCorrect={false}
+              hasSpellCheck={false}
+              isDisabled={locked()}
+              value={work.endFloorRaw}
+              onChange={(value) =>
+                edit(() => {
+                  work.endFloorRaw = value;
+                  work.endFloorNormalized = normalizeFloor(value);
+                })
+              }
+              onBlur={() => {
+                const value = normalizeFloor(work.endFloorRaw);
+                if (value !== null && value !== work.endFloorRaw)
                   edit(() => {
                     work.endFloorRaw = value;
-                    work.endFloorNormalized = normalizeFloor(value);
-                  })
-                }
-                onBlur={() => {
-                  const value = normalizeFloor(work.endFloorRaw);
-                  if (value !== null && value !== work.endFloorRaw)
-                    edit(() => {
-                      work.endFloorRaw = value;
-                    });
-                }}
-              />
-            </VStack>
-            <VStack style={{ flex: '1 1 0', minWidth: 0, position: 'relative' }}>
-              <FloorModel buildingRaw={work.buildingRaw} startFloorRaw={work.startFloorRaw} endFloorRaw={work.endFloorRaw} />
-            </VStack>
-          </HStack>
+                  });
+              }}
+            />
+          </Grid>
           <SuggestInput
             label="位置"
             searchSource={locations}
@@ -282,7 +270,7 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
               })
             }
           />
-          <HStack gap={1} data-work-detail-actions>
+          <Grid columns={2} gap={1} data-work-detail-actions>
             <Button
               label="完成，返回工項"
               size="lg"
@@ -320,7 +308,7 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
                 });
               }}
             />
-          </HStack>
+          </Grid>
         </VStack>
       )}
 
@@ -604,7 +592,8 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
         }}
         emptySearchText="輸入工項後加入"
       />
-      <List edge="flush" hasDividers reorderable={reorderable}>
+      <List edge="flush" hasDividers reorderable={reorderable}
+        style={{ marginInline: 'calc(-1 * var(--spacing-2))', width: 'calc(100% + var(--spacing-4))' }}>
         {trade.workItems.map((work) => (
           <ListItem
             key={work.id}

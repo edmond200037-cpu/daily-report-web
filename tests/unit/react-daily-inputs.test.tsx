@@ -38,18 +38,25 @@ function editors() {
 }
 
 describe('React 日報輸入區', () => {
-  it('工項詳細區將棟與樓層並排模型，備註兩列及同列操作，復原使用完整欄位契約', () => {
+  it('工項詳細區滿寬，棟與樓層三等欄、位置與備註各一列，操作兩等欄並保留復原契約', () => {
     const source = readFileSync(new URL('../../src/app/react-daily-inputs.tsx', import.meta.url), 'utf8');
     const editor = source.split('function WorkEditor(')[1].split('function EntryPreview(')[0];
-    expect(editor).toContain('data-work-floor-layout');
+    expect(editor).toContain('<Grid columns={3} gap={2} data-work-floor-layout>');
     expect(editor).toContain('value={work.buildingRaw}');
     expect(editor).toContain('normalizeBuilding(work.buildingRaw)');
-    expect(editor).toContain('<Text>棟</Text>');
-    expect(editor).toContain('<FloorModel');
-    expect(editor.indexOf('<FloorModel')).toBeLessThan(editor.indexOf('label="位置"'));
+    expect(editor).toContain('placeholder="如 A"');
+    expect(source).not.toContain('FloorModel');
+    expect(editor).not.toContain('inlineFloorField');
+    const labels = ['棟', '起始樓層', '結束樓層', '位置', '備註', '完成，返回工項', '移除位置與備註'];
+    const positions = labels.map((label) => editor.indexOf(`label="${label}"`));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(editor).toContain("handle.style.position = 'absolute'");
+    expect(editor).toContain("paddingInlineEnd: 'calc(var(--spacing-12) + var(--spacing-2))'");
+    expect(source).toContain("marginInline: 'calc(-1 * var(--spacing-2))', width: 'calc(100% + var(--spacing-4))'");
     expect(editor).toContain('rows={2}');
     expect(editor).toContain("setProperty('field-sizing', 'content')");
-    expect(editor).toContain('data-work-detail-actions');
+    expect(editor).toContain('<Grid columns={2} gap={1} data-work-detail-actions>');
     expect(editor).toContain('for (const key of workDetailFields)');
     expect(editor.match(/inputMode="text"/g)).toHaveLength(2);
     expect(editor.match(/autoCapitalize="characters"/g)).toHaveLength(2);
