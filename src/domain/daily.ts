@@ -1,3 +1,5 @@
+import { localToday } from '../format/date-format';
+
 export type TradeStatus = 'draft' | 'complete';
 export interface WorkItem { id: string; startFloorRaw: string; startFloorNormalized: string | null; endFloorRaw: string; endFloorNormalized: string | null; locationId: string | null; locationTextSnapshot: string; taskId: string | null; taskTextSnapshot: string; note: string; sortOrder: number; createdAt: string; updatedAt: string; }
 export type MaterialEntryType = 'normal' | 'independent';
@@ -13,7 +15,7 @@ export interface DailyReportV3 { id: 'current'; date: string; siteId: string | n
 export const DAILY_TEMPLATE_VERSION = 2;
 export interface FinalizedDailyReport extends Omit<DailyReportV3, 'id'> { id: string; outputText: string; templateVersion: number; finalizedAt: string; }
 export const timestamp = (): string => new Date().toISOString();
-export const createDailyDraft = (siteId: string | null = null, siteNameSnapshot = '', date = new Date().toISOString().slice(0, 10)): DailyReportV3 => { const now = timestamp(); return { id: 'current', date, siteId, siteNameSnapshot, activeTab: 'engineering', tradeSections: [], standaloneMaterialEntries: [], supplies: [], contacts: [], specialItems: [], createdAt: now, updatedAt: now }; };
+export const createDailyDraft = (siteId: string | null = null, siteNameSnapshot = '', date = localToday()): DailyReportV3 => { const now = timestamp(); return { id: 'current', date, siteId, siteNameSnapshot, activeTab: 'engineering', tradeSections: [], standaloneMaterialEntries: [], supplies: [], contacts: [], specialItems: [], createdAt: now, updatedAt: now }; };
 export const createWorkItem = (sortOrder: number): WorkItem => ({ id: crypto.randomUUID(), startFloorRaw: '', startFloorNormalized: null, endFloorRaw: '', endFloorNormalized: null, locationId: null, locationTextSnapshot: '', taskId: null, taskTextSnapshot: '', note: '', sortOrder, createdAt: timestamp(), updatedAt: timestamp() });
 export const createMaterialEntry = (sortOrder: number, entryType: MaterialEntryType = 'normal'): MaterialEntry => ({ id: crypto.randomUUID(), entryType, connectedTradeSectionId: null, materialTypeId: null, materialTypeSnapshot: '', itemName: '', supplierId: null, supplierNameSnapshot: '', quantity: '', unit: '', specification: '', note: '', sortOrder, createdAt: timestamp(), updatedAt: timestamp() });
 export const createTrade = (name: string, vendorName: string, sortOrder: number, tradeTypeId: string | null = null, vendorId: string | null = null): TradeSection => ({ id: crypto.randomUUID(), tradeTypeId, tradeNameSnapshot: name.trim(), vendorId, vendorNameSnapshot: vendorName.trim(), workerCount: '', workItems: [], materialEntries: [], status: 'draft', sortOrder, createdAt: timestamp(), updatedAt: timestamp() });
