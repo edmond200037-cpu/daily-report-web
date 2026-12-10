@@ -644,6 +644,11 @@
     height: auto;
   }
 
+  /* 鍵盤開啟時 Astryx 的鍵盤上限可能過期而把建議清單壓到約 20px；至少保留約兩列高度。 */
+  .astryx-typeahead-dropdown {
+    max-block-size: max(var(--_layer-keyboard-max-block-size, 100vh), 7.5rem) !important;
+  }
+
   .astryx-tokenizer {
     min-height: 44px;
     height: auto;
