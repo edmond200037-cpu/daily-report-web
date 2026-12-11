@@ -578,12 +578,22 @@ export const sitePaperTheme = {
     },
     "date-time-input-date-segment": {
       "base": {
-        "minHeight": "44px"
+        "minHeight": "44px",
+        ":has(input[type=\"date\"], input[type=\"time\"]) > button": {
+          "minInlineSize": "var(--spacing-11)",
+          "minBlockSize": "var(--spacing-11)",
+          "flexShrink": "0"
+        }
       }
     },
     "date-time-input-time-segment": {
       "base": {
-        "minHeight": "44px"
+        "minHeight": "44px",
+        ":has(input[type=\"date\"], input[type=\"time\"]) > button": {
+          "minInlineSize": "var(--spacing-11)",
+          "minBlockSize": "var(--spacing-11)",
+          "flexShrink": "0"
+        }
       }
     }
   },

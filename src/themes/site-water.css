@@ -680,8 +680,20 @@
     min-height: 44px;
   }
 
+  .astryx-date-time-input-date-segment:has(input[type="date"], input[type="time"]) > button {
+    min-inline-size: var(--spacing-11);
+    min-block-size: var(--spacing-11);
+    flex-shrink: 0;
+  }
+
   .astryx-date-time-input-time-segment {
     min-height: 44px;
+  }
+
+  .astryx-date-time-input-time-segment:has(input[type="date"], input[type="time"]) > button {
+    min-inline-size: var(--spacing-11);
+    min-block-size: var(--spacing-11);
+    flex-shrink: 0;
   }
 
   .astryx-text[data-color="primary"] { color: var(--color-text-primary); }
