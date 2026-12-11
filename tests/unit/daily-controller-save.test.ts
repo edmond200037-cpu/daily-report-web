@@ -8,6 +8,68 @@ beforeEach(() => { vi.stubGlobal('window', { clearTimeout, setTimeout, dispatchE
 afterEach(() => vi.unstubAllGlobals());
 
 describe('日報保存期間的編輯', () => {
+  it('已載入的草稿導覽不保存，初次空草稿仍可明確 flush 保存', async () => {
+    vi.mocked(saveDailyDraft).mockImplementation(async (report) => structuredClone(report));
+    const state = vi.fn();
+    const loaded = new DailyController(createDailyDraft(), state, true);
+    loaded.update(() => undefined); loaded.switchTab('special'); await loaded.flush();
+    expect(loaded.hasPendingSave).toBe(false);
+    expect(saveDailyDraft).not.toHaveBeenCalled(); expect(state).not.toHaveBeenCalled();
+    const fresh = new DailyController(); await fresh.flush(); await fresh.flush();
+    expect(saveDailyDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it('輸入不等 debounce，立即排入保存並合併同輪連續輸入', async () => {
+    vi.mocked(saveDailyDraft).mockImplementation(async (report) => structuredClone(report));
+    const controller = new DailyController();
+    for (let i = 0; i < 100; i++) controller.update(() => { controller.report.siteNameSnapshot = `工地${i}`; });
+    await Promise.resolve();
+    expect(saveDailyDraft).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(saveDailyDraft).mock.calls[0][0].siteNameSnapshot).toBe('工地99');
+    await controller.flush();
+    expect(saveDailyDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it('已保存內容反覆 flush 與純 UI 頁籤切換不寫入或更新保存狀態', async () => {
+    vi.mocked(saveDailyDraft).mockImplementation(async (report) => structuredClone(report));
+    const state = vi.fn(); const controller = new DailyController(undefined, state);
+    await controller.flush(); state.mockClear();
+    const stamp = controller.report.updatedAt;
+    controller.switchTab('contacts');
+    for (let i = 0; i < 50; i++) await controller.flush();
+    expect(saveDailyDraft).toHaveBeenCalledTimes(1);
+    expect(state).not.toHaveBeenCalled();
+    expect(controller.report.updatedAt).toBe(stamp);
+  });
+
+  it('保存失敗保留編輯與待保存狀態，重試成功才清除', async () => {
+    vi.mocked(saveDailyDraft).mockRejectedValueOnce(new Error('配額不足'));
+    const controller = new DailyController();
+    controller.update(() => { controller.report.siteNameSnapshot = '保留內容'; });
+    await expect(controller.flush()).rejects.toThrow('配額不足');
+    expect(controller.report.siteNameSnapshot).toBe('保留內容');
+    expect(controller.hasPendingSave).toBe(true);
+    vi.mocked(saveDailyDraft).mockImplementation(async (report) => structuredClone(report));
+    await controller.flush();
+    expect(controller.hasPendingSave).toBe(false);
+  });
+
+  it('保存中繼續輸入只序列化保存最新內容，不提早宣告已保存', async () => {
+    let release!: () => void;
+    vi.mocked(saveDailyDraft).mockImplementationOnce(async (report) => { await new Promise<void>((resolve) => { release = resolve; }); return structuredClone(report); });
+    vi.mocked(saveDailyDraft).mockImplementation(async (report) => structuredClone(report));
+    const state = vi.fn(); const controller = new DailyController(undefined, state);
+    controller.update(() => { controller.report.siteNameSnapshot = '第一版'; });
+    await Promise.resolve();
+    expect(controller.hasPendingSave).toBe(true);
+    for (let i = 0; i < 100; i++) controller.update(() => { controller.report.siteNameSnapshot = `後續${i}`; });
+    const pending = controller.flush(); release(); await pending;
+    expect(saveDailyDraft).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(saveDailyDraft).mock.calls[1][0].siteNameSnapshot).toBe('後續99');
+    expect(state.mock.calls.filter(([value]) => value === 'saved')).toHaveLength(1);
+    expect(controller.hasPendingSave).toBe(false);
+  });
+
   it('保存返回時保留後續文字，並保留 repository 合併的遠端人數', async () => {
     const report = createDailyDraft(null, '測試', '2026-09-30');
     const trade = createTrade('水電', '甲公司', 0); trade.workerCount = '2';

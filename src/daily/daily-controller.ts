@@ -1,7 +1,7 @@
 import { createContact, createSpecial, createSupply, createTrade, createWorkItem, createMaterialEntry, timestamp, type ContactItem, type DailyReportV3, type MaterialEntry, type SpecialItem, type SupplyType, type TradeSection } from '../domain/daily';
 import { localToday } from '../format/date-format';
 import { saveDailyDraft } from '../data/daily-repository';
-import { mergeEditorIntent, refreshCompleteness } from './input-workflow';
+import { dailyDraftContent, mergeEditorIntent, refreshCompleteness } from './input-workflow';
 import { validateTrade } from './daily-validator';
 import { duplicateVendorTradeIds } from './daily-output-model';
 import { normalizeName } from '../format/normalization';
@@ -21,26 +21,38 @@ export class DailyController {
     }
     return copy;
   }
-  report: DailyReportV3; private baseline!: DailyReportV3; private saves: Promise<void> = Promise.resolve(); expandedId: string | null = null; private timer?: number;
-  constructor(report?: DailyReportV3, private readonly onSaveState?: (state: DailySaveState) => void) { const now = timestamp(); this.report = { id: 'current', date: localToday(), siteId: null, siteNameSnapshot: '', activeTab: 'engineering', tradeSections: [], standaloneMaterialEntries: [], supplies: [], contacts: [], specialItems: [], createdAt: now, updatedAt: now, ...report }; this.report.siteId ??= null; this.report.supplies ??= []; this.report.standaloneMaterialEntries ??= []; this.report.tradeSections.forEach((trade) => trade.materialEntries ??= []); this.report.contacts ??= []; this.report.specialItems ??= []; this.normalizeMaterialConnections(); refreshCompleteness(this.report); this.baseline = structuredClone(this.report); }
-  update(mutator: () => void): void { mutator(); refreshCompleteness(this.report); this.report.updatedAt = timestamp(); this.onSaveState?.('saving'); window.clearTimeout(this.timer); this.timer = window.setTimeout(() => { void this.flush().catch(() => undefined); }, 600); }
-  replaceReport(report: DailyReportV3): void { this.report = report; refreshCompleteness(this.report); this.baseline = structuredClone(report); }
-  mergeRemote(report: DailyReportV3): void { this.report = mergeEditorIntent(report, this.baseline, this.report); this.baseline = structuredClone(report); }
+  report: DailyReportV3; private baseline!: DailyReportV3; private saves: Promise<void> = Promise.resolve(); expandedId: string | null = null;
+  private savedContent?: string;
+  private queued?: Promise<void>;
+  private pendingSaves = 0;
+  private saveFailed = false;
+  constructor(report?: DailyReportV3, private readonly onSaveState?: (state: DailySaveState) => void, persisted = false) { const now = timestamp(); this.report = { id: 'current', date: localToday(), siteId: null, siteNameSnapshot: '', activeTab: 'engineering', tradeSections: [], standaloneMaterialEntries: [], supplies: [], contacts: [], specialItems: [], createdAt: now, updatedAt: now, ...report }; this.report.siteId ??= null; this.report.supplies ??= []; this.report.standaloneMaterialEntries ??= []; this.report.tradeSections.forEach((trade) => trade.materialEntries ??= []); this.report.contacts ??= []; this.report.specialItems ??= []; this.normalizeMaterialConnections(); refreshCompleteness(this.report); this.baseline = structuredClone(this.report); if (persisted && report) this.savedContent = dailyDraftContent(this.report); }
+  get hasPendingSave(): boolean { return this.pendingSaves > 0 || this.saveFailed || dailyDraftContent(this.report) !== (this.savedContent ?? dailyDraftContent(this.baseline)); }
+  update(mutator: () => void): void { mutator(); refreshCompleteness(this.report); if (dailyDraftContent(this.report) === (this.savedContent ?? dailyDraftContent(this.baseline)) && !this.pendingSaves && !this.saveFailed) return; this.report.updatedAt = timestamp(); this.onSaveState?.('saving'); void this.flush().catch(() => undefined); }
+  replaceReport(report: DailyReportV3): void { this.report = report; refreshCompleteness(this.report); this.baseline = structuredClone(report); this.savedContent = undefined; this.saveFailed = false; }
+  mergeRemote(report: DailyReportV3): void { this.report = mergeEditorIntent(report, this.baseline, this.report); this.baseline = structuredClone(report); this.savedContent = dailyDraftContent(report); }
   async flush(): Promise<void> {
-    window.clearTimeout(this.timer);
+    if (this.queued) return this.queued;
+    if (!this.pendingSaves && !this.saveFailed && this.savedContent === dailyDraftContent(this.report)) return;
+    this.pendingSaves += 1;
     const run = async () => {
-      this.onSaveState?.('saving');
-      const submitted = structuredClone(this.report);
+      this.queued = undefined;
       try {
+        if (!this.saveFailed && this.savedContent === dailyDraftContent(this.report)) return;
+        this.onSaveState?.('saving');
+        const submitted = structuredClone(this.report);
         const saved = await saveDailyDraft(submitted, this.baseline);
         this.report = mergeEditorIntent(saved, submitted, this.report);
         this.baseline = structuredClone(saved);
-        this.onSaveState?.('saved'); window.dispatchEvent(new Event('local-data-saved'));
-      } catch (error) { this.onSaveState?.('error'); throw error; }
+        this.savedContent = dailyDraftContent(saved); this.saveFailed = false;
+        if (this.savedContent === dailyDraftContent(this.report)) this.onSaveState?.('saved');
+        window.dispatchEvent(new Event('local-data-saved'));
+      } catch (error) { this.saveFailed = true; this.onSaveState?.('error'); throw error; }
+      finally { this.pendingSaves -= 1; }
     };
-    const next = this.saves.then(run, run); this.saves = next.catch(() => undefined); return next;
+    const next = this.saves.then(run, run); this.queued = next; this.saves = next.catch(() => undefined); return next;
   }
-  switchTab(tab: DailyReportV3['activeTab']): void { if (this.report.activeTab === tab) return; this.update(() => { if (this.report.activeTab === 'engineering') this.expandedId = null; this.report.activeTab = tab; }); }
+  switchTab(tab: DailyReportV3['activeTab']): void { if (this.report.activeTab === tab) return; if (this.report.activeTab === 'engineering') this.expandedId = null; this.report.activeTab = tab; }
   trade(id: string): TradeSection | undefined { return this.report.tradeSections.find((item) => item.id === id); }
   addBlankTrade(): TradeSection { const section = createTrade('', '', this.report.tradeSections.length); this.update(() => this.report.tradeSections.push(section)); this.expandedId = section.id; return section; }
   /** A repeated trade opens another entry so its vendor can be entered independently. */

@@ -133,7 +133,7 @@ describe('職安卡調查問題', () => {
 });
 
 describe('職安卡更新、保存與同步契約', () => {
-  it.each(['1', '', '不合法', '3'])('修改為 %s 不影響完整性、日報文字或定稿檢查', (value) => {
+  it.each(['1', '', '不合法', '3'])('修改為 %s 不影響完整性、日報文字或定稿檢查', async (value) => {
     const controller = new DailyController(report(trade('泥作', ['貼磚'], '2')));
     const section = controller.report.tradeSections[0];
     const before = formatDailyReport(controller.report);
@@ -144,7 +144,10 @@ describe('職安卡更新、保存與同步契約', () => {
     expect(formatDailyReport(controller.report)).toBe(before);
     expect(controller.updateSafetyCardHolders(section.id, value)).toBe(false);
     expect(controller.updateSafetyCardHolders('missing-id', value)).toBe(false);
-    expect(window.setTimeout).toHaveBeenCalledTimes(1);
+    expect(window.setTimeout).not.toHaveBeenCalled();
+    expect(controller.hasPendingSave).toBe(true);
+    await controller.flush();
+    expect(controller.hasPendingSave).toBe(false);
   });
 
   it('經 controller 保存後重新載入保留調查欄位與完成狀態', async () => {

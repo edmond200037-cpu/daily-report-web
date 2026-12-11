@@ -3,6 +3,9 @@ import { validateTrade } from './daily-validator';
 import { duplicateVendorTradeIds } from './daily-output-model';
 import { applyFieldMutations, buildFieldMutations } from '../sync/field-mutations';
 
+/** UI navigation and save timestamps do not change draft content. */
+export function dailyDraftContent(report: DailyReportV3): string { return JSON.stringify({ ...report, activeTab: 'engineering', updatedAt: '' }); }
+
 /** Composition events must finish before calling this parser. */
 export function splitWorkInput(value: string, commitTail = false): { committed: string[]; remainder: string } {
   const parts = value.split('、');

@@ -2,7 +2,7 @@ import { normalizeFloor, comparableFloor, normalizeBuilding } from '../daily/flo
 import { assertSafePayload } from '../sync/payload-safety';
 import type { SharedScope } from '../domain/shared';
 import { contactTaskMemoryText } from '../daily/entry-workflow';
-import { mergeEditorIntent, refreshCompleteness } from '../daily/input-workflow';
+import { dailyDraftContent, mergeEditorIntent, refreshCompleteness } from '../daily/input-workflow';
 import { DAILY_TEMPLATE_VERSION, timestamp, type DailyReportV3, type FinalizedDailyReport, type TradeSection, type WorkItem, type MaterialEntry, type ContactItem } from '../domain/daily';
 import { openDatabase, STORES } from './db.js';
 import { loadActiveSharedScope } from '../sync/context';
@@ -123,6 +123,10 @@ export async function saveDailyDraft(report: DailyReportV3, baseline?: DailyRepo
     if (scope) report.shared ??= shared;
     report.tradeSections.forEach((trade) => trade.workItems.forEach((work) => { work.buildingRaw = normalizeBuilding(work.buildingRaw ?? ''); }));
     refreshCompleteness(report);
+    if (partitionBefore?.reportDate === report.date && dailyDraftContent(partitionBefore.report) === dailyDraftContent(report)) {
+      await txDone(tx);
+      return { ...structuredClone(partitionBefore.report), activeTab: report.activeTab };
+    }
     tx.objectStore('live_report_draft').put(report);
     const partition: DraftPartition = { id: partitionIdValue, userId: scope?.userId ?? null, siteId: scope?.siteId ?? null, reportDate: report.date, report: structuredClone(report), updatedAt: now() };
     tx.objectStore('draft_partitions').put(partition);

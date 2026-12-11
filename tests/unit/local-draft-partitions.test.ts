@@ -24,6 +24,17 @@ const tradeNames = (report: DailyReportV3 | undefined) => report?.tradeSections.
 const partitionFor = (id: string, report: DailyReportV3, updatedAt = '2026-10-28T00:00:00.000Z') => ({ id, userId: null, siteId: null, reportDate: report.date, report, updatedAt });
 
 describe('本機日報依日期隔離草稿', () => {
+  it('內容相同的 repository 保存不改分區時間、日報時間或 live 草稿', async () => {
+    const saved = await saveDailyDraft(reportFor('2026-10-28', ['水電']));
+    const before = await get('draft_partitions', 'local:2026-10-28');
+    const live = await get('live_report_draft', 'current');
+    vi.setSystemTime(new Date('2026-10-28T02:00:00.000Z'));
+    const next = structuredClone(saved); next.activeTab = 'contacts'; next.updatedAt = new Date().toISOString();
+    await saveDailyDraft(next, saved);
+    expect(await get('draft_partitions', 'local:2026-10-28')).toEqual(before);
+    expect(await get('live_report_draft', 'current')).toEqual(live);
+  });
+
   it('10/28 存兩工種後，10/19 新增水電並 flush 不會跳日或混入其他日期內容', async () => {
     await saveDailyDraft(reportFor('2026-10-28', ['泥作', '鋼筋']));
     const editor = new DailyController(await loadDailyDraftForDate('2026-10-19') ?? reportFor('2026-10-19', []));
