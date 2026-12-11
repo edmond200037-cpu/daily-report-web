@@ -1,12 +1,12 @@
 import { createContact, createSpecial, createSupply, createTrade, createWorkItem, createMaterialEntry, timestamp, type ContactItem, type DailyReportV3, type MaterialEntry, type SpecialItem, type SupplyType, type TradeSection } from '../domain/daily';
 import { localToday } from '../format/date-format';
 import { saveDailyDraft } from '../data/daily-repository';
-import { dailyDraftContent, mergeEditorIntent, refreshCompleteness } from './input-workflow';
+import { DailyEditConflict, dailyDraftContent, mergeEditorIntent, refreshCompleteness } from './input-workflow';
 import { validateTrade } from './daily-validator';
 import { duplicateVendorTradeIds } from './daily-output-model';
 import { normalizeName } from '../format/normalization';
 
-export type DailySaveState = 'saving' | 'saved' | 'error';
+export type DailySaveState = 'saving' | 'saved' | 'error' | 'conflict';
 export interface TradeDeleteUndo { trade: TradeSection; originalIndex: number; connectedMaterialIds: string[]; }
 export type DailyDeleteUndo = TradeDeleteUndo | { kind: 'material'; entry: MaterialEntry; originalIndex: number } | { kind: 'contact'; item: ContactItem; originalIndex: number } | { kind: 'special'; item: SpecialItem; originalIndex: number };
 export interface MaterialConnectionUndo { materialId: string; tradeId: string; }
@@ -47,7 +47,7 @@ export class DailyController {
         this.savedContent = dailyDraftContent(saved); this.saveFailed = false;
         if (this.savedContent === dailyDraftContent(this.report)) this.onSaveState?.('saved');
         window.dispatchEvent(new Event('local-data-saved'));
-      } catch (error) { this.saveFailed = true; this.onSaveState?.('error'); throw error; }
+      } catch (error) { this.saveFailed = true; this.onSaveState?.(error instanceof DailyEditConflict ? 'conflict' : 'error'); throw error; }
       finally { this.pendingSaves -= 1; }
     };
     const next = this.saves.then(run, run); this.queued = next; this.saves = next.catch(() => undefined); return next;

@@ -38,6 +38,14 @@ function editors() {
 }
 
 describe('React 日報輸入區', () => {
+  it('衝突提示顯示在開啟的編輯面板內並保留輸入', () => {
+    editors();
+    appState.dailySaveState = 'conflict';
+    const markup = renderToStaticMarkup(<DailyInputs />);
+    expect(markup).toMatch(/role="alert"[^>]*>編輯衝突/);
+    expect(markup).toContain('甲廠商');
+    appState.dailySaveState = 'saved';
+  });
   it('工項詳細區滿寬，棟與樓層三等欄、位置與備註各一列，操作兩等欄並保留復原契約', () => {
     const source = readFileSync(new URL('../../src/app/react-daily-inputs.tsx', import.meta.url), 'utf8');
     const editor = source.split('function WorkEditor(')[1].split('function EntryPreview(')[0];

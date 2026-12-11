@@ -47,6 +47,26 @@ export function buildFieldMutations(kind: 'daily' | 'water', before: Record<stri
   return result;
 }
 
+/** Compare intent on both sides before applying it; unrelated stable ids/fields commute. */
+export function conflictingFieldMutations(local: FieldMutation[], incoming: FieldMutation[]): FieldMutation[] {
+  return local.filter((change) => incoming.some((other) => {
+    if (change.collection === '$document' && change.op === 'set' && change.field === 'activeTab') return false;
+    const removesParent = (a: FieldMutation, b: FieldMutation) => a.op === 'delete' && nested[a.collection]?.includes(b.collection) && b.parentId === a.id;
+    if (removesParent(change, other) || removesParent(other, change)) return true;
+    if (change.collection !== other.collection || change.parentId !== other.parentId) return false;
+    if (change.op === 'order' || other.op === 'order') {
+      // Added/deleted members have independent identities; only competing reorders conflict.
+      return change.op === 'order' && other.op === 'order'
+        && JSON.stringify([...change.ids].sort()) === JSON.stringify([...other.ids].sort())
+        && JSON.stringify(change.ids) !== JSON.stringify(other.ids);
+    }
+    if (change.id !== other.id) return false;
+    if (change.op === 'delete' || other.op === 'delete') return change.op !== other.op;
+    if (change.op === 'set' && other.op === 'set') return change.field === other.field && JSON.stringify(change.value) !== JSON.stringify(other.value);
+    return JSON.stringify(change) !== JSON.stringify(other);
+  }));
+}
+
 function findCollection(root: Record<string, unknown>, collection: string, parentId?: string): Record<string, unknown>[] {
   if (collection === '$document') return [];
   const top = collection === 'workItems' ? 'tradeSections' : collection === 'readings' ? 'logs' : collection;

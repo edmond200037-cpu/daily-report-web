@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DailyController } from '../../src/daily/daily-controller';
 import { createDailyDraft, createTrade, createWorkItem } from '../../src/domain/daily';
 import { saveDailyDraft } from '../../src/data/daily-repository';
+import { DailyEditConflict } from '../../src/daily/input-workflow';
 
 vi.mock('../../src/data/daily-repository', () => ({ saveDailyDraft: vi.fn() }));
 beforeEach(() => { vi.stubGlobal('window', { clearTimeout, setTimeout, dispatchEvent: vi.fn() }); vi.mocked(saveDailyDraft).mockReset(); });
@@ -70,6 +71,19 @@ describe('日報保存期間的編輯', () => {
     expect(controller.hasPendingSave).toBe(false);
   });
 
+  it('衝突顯示專用保存狀態，重試前仍保留編輯與原 baseline', async () => {
+    const report = createDailyDraft(null, '原工地', '2026-09-30');
+    const onState = vi.fn(); const controller = new DailyController(report, onState);
+    controller.report.siteNameSnapshot = '本分頁';
+    vi.mocked(saveDailyDraft).mockRejectedValueOnce(new DailyEditConflict([]));
+    await expect(controller.flush()).rejects.toThrow('編輯衝突');
+    expect(onState).toHaveBeenLastCalledWith('conflict');
+    expect(controller.report.siteNameSnapshot).toBe('本分頁');
+    vi.mocked(saveDailyDraft).mockImplementationOnce(async (submitted) => structuredClone(submitted));
+    await controller.flush();
+    expect(vi.mocked(saveDailyDraft).mock.calls[1][1]?.siteNameSnapshot).toBe('原工地');
+    expect(onState).toHaveBeenLastCalledWith('saved');
+  });
   it('保存返回時保留後續文字，並保留 repository 合併的遠端人數', async () => {
     const report = createDailyDraft(null, '測試', '2026-09-30');
     const trade = createTrade('水電', '甲公司', 0); trade.workerCount = '2';

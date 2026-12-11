@@ -2,7 +2,7 @@ import { normalizeFloor, comparableFloor, normalizeBuilding } from '../daily/flo
 import { assertSafePayload } from '../sync/payload-safety';
 import type { SharedScope } from '../domain/shared';
 import { contactTaskMemoryText } from '../daily/entry-workflow';
-import { dailyDraftContent, mergeEditorIntent, refreshCompleteness } from '../daily/input-workflow';
+import { DailyEditConflict, dailyDraftContent, mergeEditorIntent, refreshCompleteness } from '../daily/input-workflow';
 import { DAILY_TEMPLATE_VERSION, timestamp, type DailyReportV3, type FinalizedDailyReport, type TradeSection, type WorkItem, type MaterialEntry, type ContactItem } from '../domain/daily';
 import { openDatabase, STORES } from './db.js';
 import { loadActiveSharedScope } from '../sync/context';
@@ -113,13 +113,27 @@ export async function saveDailyDraft(report: DailyReportV3, baseline?: DailyRepo
   const database = await db();
   try {
     const stores = scope ? ['live_report_draft', 'draft_partitions', 'sync_outbox'] : ['live_report_draft', 'draft_partitions'];
-    const tx = database.transaction(stores, 'readwrite');
+    const tx = database.transaction([...stores, 'sync_recovery_backups'], 'readwrite');
     const partitionIdValue = partitionId(scope?.userId ?? null, scope?.siteId ?? null, report.date);
     const partitionBefore = scope
       ? await request(tx.objectStore('draft_partitions').get(partitionIdValue)) as DraftPartition | undefined
       : latestLocalDraftPartition(await request(tx.objectStore('draft_partitions').getAll()) as DraftPartition[], report.date);
     const shared = report.shared;
-    if (baseline && partitionBefore?.reportDate === report.date && baseline.date === report.date) report = mergeEditorIntent(partitionBefore.report, baseline, report);
+    if (baseline && partitionBefore?.reportDate === report.date && baseline.date === report.date) {
+      try { report = mergeEditorIntent(partitionBefore.report, baseline, report); }
+      catch (error) {
+        if (!(error instanceof DailyEditConflict)) throw error;
+        // Commit only the existing recovery record envelope, never a partial draft/outbox.
+        tx.objectStore('sync_recovery_backups').put({
+          id: `daily-edit-conflict:${crypto.randomUUID()}`, userId: scope?.userId ?? null, siteId: scope?.siteId ?? null,
+          operation: { payload: structuredClone(baseline) },
+          conflict: { localPayload: structuredClone(report), changes: error.changes },
+          remotePayload: structuredClone(partitionBefore.report), createdAt: now(),
+        });
+        await txDone(tx);
+        throw error;
+      }
+    }
     if (scope) report.shared ??= shared;
     report.tradeSections.forEach((trade) => trade.workItems.forEach((work) => { work.buildingRaw = normalizeBuilding(work.buildingRaw ?? ''); }));
     refreshCompleteness(report);

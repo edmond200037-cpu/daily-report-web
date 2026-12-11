@@ -40,6 +40,33 @@ describe('連續工項與自動完整性', () => {
 });
 
 describe('IndexedDB 整合：意圖保存與記憶套用', () => {
+  it.each([null, { userId: 'user-a', siteId: 'site-a' }])('同欄位衝突停止整筆寫入並永久保留三方內容（%j）', async (scope) => {
+    context.scope = scope;
+    const baseline = await saveDailyDraft(makeReport());
+    const first = structuredClone(baseline); first.tradeSections[0].vendorNameSnapshot = '分頁甲';
+    await saveDailyDraft(first, baseline);
+    const edited = structuredClone(baseline); edited.tradeSections[0].vendorNameSnapshot = '分頁乙'; edited.siteNameSnapshot = '不可部分寫入';
+    const queueBefore = await list('sync_outbox');
+    await expect(saveDailyDraft(edited, baseline)).rejects.toThrow('編輯衝突');
+    expect(await get('live_report_draft', 'current')).toMatchObject({ siteNameSnapshot: baseline.siteNameSnapshot, tradeSections: [{ vendorNameSnapshot: '分頁甲' }] });
+    expect(await list('sync_outbox')).toEqual(queueBefore);
+    const backups = await list('sync_recovery_backups') as Array<{ operation: { payload: unknown }; conflict: { localPayload: unknown }; remotePayload: unknown }>;
+    expect(backups).toHaveLength(1);
+    expect(backups[0]).toMatchObject({ operation: { payload: baseline }, conflict: { localPayload: edited }, remotePayload: first });
+    expect(edited.tradeSections[0].vendorNameSnapshot).toBe('分頁乙');
+    edited.tradeSections[0].vendorNameSnapshot = '分頁甲';
+    expect((await saveDailyDraft(edited, baseline)).siteNameSnapshot).toBe('不可部分寫入');
+  });
+  it('刪除與修改交錯不會靜默遺失輸入或刪掉更新', () => {
+    const baseline = makeReport(); const latest = structuredClone(baseline); const edited = structuredClone(baseline);
+    latest.tradeSections[0].vendorNameSnapshot = '其他分頁'; edited.tradeSections = [];
+    expect(() => mergeEditorIntent(latest, baseline, edited)).toThrow('編輯衝突');
+    expect(() => mergeEditorIntent(edited, baseline, latest)).toThrow('編輯衝突');
+  });
+  it('兩邊同欄改成相同值允許保存', () => {
+    const baseline = makeReport(); const edited = structuredClone(baseline); edited.tradeSections[0].workerCount = '9';
+    expect(mergeEditorIntent(edited, baseline, edited).tradeSections[0].workerCount).toBe('9');
+  });
   it('保存舊畫面的其他欄位不產生覆蓋遠端人數的 patch', async () => {
     const baseline = await saveDailyDraft(makeReport());
     const remote = structuredClone(baseline); remote.tradeSections[0].workerCount = '5';

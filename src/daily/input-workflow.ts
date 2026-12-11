@@ -1,7 +1,7 @@
 import type { DailyReportV3 } from '../domain/daily';
 import { validateTrade } from './daily-validator';
 import { duplicateVendorTradeIds } from './daily-output-model';
-import { applyFieldMutations, buildFieldMutations } from '../sync/field-mutations';
+import { applyFieldMutations, buildFieldMutations, conflictingFieldMutations, type FieldMutation } from '../sync/field-mutations';
 
 /** UI navigation and save timestamps do not change draft content. */
 export function dailyDraftContent(report: DailyReportV3): string { return JSON.stringify({ ...report, activeTab: 'engineering', updatedAt: '' }); }
@@ -21,9 +21,19 @@ export function refreshCompleteness(report: DailyReportV3): void {
   }
 }
 
-/** Compare with the editor's baseline, never with a newer pulled partition. */
+export class DailyEditConflict extends Error {
+  constructor(readonly changes: FieldMutation[]) {
+    super('編輯衝突：另一分頁已修改相同欄位。輸入已保留，請確認另一分頁內容後修改重試。');
+    this.name = 'DailyEditConflict';
+  }
+}
+
+/** Three-way merge: reject competing intent before applying any changes. */
 export function mergeEditorIntent(latest: DailyReportV3, baseline: DailyReportV3, edited: DailyReportV3): DailyReportV3 {
   const changes = buildFieldMutations('daily', baseline as unknown as Record<string, unknown>, edited as unknown as Record<string, unknown>);
+  const incoming = buildFieldMutations('daily', baseline as unknown as Record<string, unknown>, latest as unknown as Record<string, unknown>);
+  const conflicts = conflictingFieldMutations(changes, incoming);
+  if (conflicts.length) throw new DailyEditConflict(conflicts);
   const result = applyFieldMutations(latest as unknown as Record<string, unknown>, changes) as unknown as DailyReportV3;
   result.activeTab = edited.activeTab;
   result.updatedAt = edited.updatedAt;

@@ -46,6 +46,7 @@ import {
   clearWorkItemDetails,
 } from '../daily/work-input';
 import { splitWorkInput } from '../daily/input-workflow';
+import { dailySyncLabel } from '../daily/views/daily-view';
 import { previewTradeEntry, previewMaterialEntry, previewContactEntry } from '../daily/entry-preview';
 import { canRestoreDetails, snapshotDetails, workDetailFields, workUndoScope } from '../daily/work-detail-undo';
 import { applyLocationMemory, normalizeBuilding, normalizeFloor } from '../daily/floor';
@@ -870,7 +871,10 @@ function EditorSheet({ label, isOpen, onClose, footer, children }: { label: stri
   return (
     <BottomSheet label={label} isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose(); }} purpose="info" height="tall" padding={0}>
       <Layout height="fill" content={<LayoutContent padding={4} label={label}>{children}</LayoutContent>}
-        footer={<LayoutFooter hasDivider padding={4} label={`${label}操作`}>{footer}</LayoutFooter>} />
+        footer={<LayoutFooter hasDivider padding={4} label={`${label}操作`}>
+          {appState.dailySaveState === 'conflict' && <Text as="p" role="alert">{dailySyncLabel()}</Text>}
+          {footer}
+        </LayoutFooter>} />
     </BottomSheet>
   );
 }
