@@ -709,7 +709,7 @@ function MaterialEditor({ connection }: { connection: ReactNode }) {
         <Button label="＋加備註" size="lg" variant="ghost" onClick={() => setNoteOpen(true)} />
       )}
       {editor.errors.map((error) => (
-        <Text key={error}>{error}</Text>
+        <Text key={error}>{error.slice(error.indexOf(':') + 1)}</Text>
       ))}
     </VStack>
   );

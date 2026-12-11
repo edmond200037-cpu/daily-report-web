@@ -10,6 +10,7 @@ import { editContactEntry } from '../../src/daily/entry-workflow';
 import { restoreWorkDrafts } from '../../src/daily/work-input';
 import { previewContactEntry, previewMaterialEntry, previewTradeEntry } from '../../src/daily/entry-preview';
 import { persistEntryDraft } from '../../src/daily/views/daily-entry';
+import { materialValidation } from '../../src/daily/views/material-view';
 
 // Portals have no server markup; expose only open sheets for layout contracts.
 vi.mock('@astryxdesign/core/BottomSheet', () => ({
@@ -46,6 +47,28 @@ describe('React 日報輸入區', () => {
     expect(markup).toContain('甲廠商');
     appState.dailySaveState = 'saved';
   });
+
+  it.each([
+    ['materialTypeSnapshot', '', '請填寫材料類型。'],
+    ['itemName', '', '請填寫品名。'],
+    ['supplierNameSnapshot', '', '請填寫供應商。'],
+    ['unit', '', '請填寫單位。'],
+    ...['1,000', '1.', '.5', '００'].map((quantity) => ['quantity', quantity, '請輸入大於 0 的數量。'] as const),
+  ] as const)('進料錯誤只顯示中文並保留 %s 的原輸入 %s', (field, input, message) => {
+    editors();
+    const editor = appState.materialEditor!;
+    Object.assign(editor.value, { [field]: input });
+    const before = structuredClone(editor.value);
+    const reportBefore = structuredClone(appState.daily.report);
+    editor.errors = materialValidation(editor.value);
+    expect(editor.errors).toEqual([`${field}:${message}`]);
+    const html = renderToStaticMarkup(<DailyInputs />);
+    expect(html).toContain(message);
+    expect(html).not.toContain(`${field}:`);
+    expect(editor.value).toEqual(before);
+    expect(appState.daily.report).toEqual(reportBefore);
+  });
+
   it('工項詳細區滿寬，棟與樓層三等欄、位置與備註各一列，操作兩等欄並保留復原契約', () => {
     const source = readFileSync(new URL('../../src/app/react-daily-inputs.tsx', import.meta.url), 'utf8');
     const editor = source.split('function WorkEditor(')[1].split('function EntryPreview(')[0];
