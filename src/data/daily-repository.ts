@@ -420,13 +420,26 @@ export async function finalizeDailyReport(report: DailyReportV3, outputText: str
   const commitId = report.shared ? `${report.shared.userId}:${report.shared.siteId}:${report.date}` : `local:${report.date}`;
   const fingerprint = await outputFingerprint(outputText); const database = await db();
   try {
-    const current = await request(database.transaction('daily_memory_commits').objectStore('daily_memory_commits').get(commitId)) as DailyMemoryCommit | undefined;
-    if (current?.fingerprint === fingerprint) {
-      const snapshot = await request(database.transaction('daily_reports').objectStore('daily_reports').get(current.snapshotId)) as FinalizedDailyReport | undefined;
-      return { snapshot: snapshot ?? { ...structuredClone(report), id: current.snapshotId, outputText: current.outputText, templateVersion: DAILY_TEMPLATE_VERSION, finalizedAt: current.committedAt, updatedAt: current.committedAt }, retainedDraft: structuredClone(report), outputText: current.outputText, created: false };
-    }
     const stores = ['daily_reports', 'live_report_draft', 'daily_memory_commits', 'sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'location_memories', 'material_types', 'material_memory_items'];
     const tx = database.transaction(stores, 'readwrite'); const stamp = now(); const retainedDraft = structuredClone(report);
+    const [current, snapshots] = await Promise.all([
+      request(tx.objectStore('daily_memory_commits').get(commitId)) as Promise<DailyMemoryCommit | undefined>,
+      request(tx.objectStore('daily_reports').getAll()) as Promise<FinalizedDailyReport[]>,
+    ]);
+    if (current?.fingerprint === fingerprint) {
+      const snapshot = snapshots.find((snapshot) => snapshot.id === current.snapshotId);
+      await txDone(tx);
+      return { snapshot: snapshot ?? { ...structuredClone(report), id: current.snapshotId, outputText: current.outputText, templateVersion: DAILY_TEMPLATE_VERSION, finalizedAt: current.committedAt, updatedAt: current.committedAt }, retainedDraft: structuredClone(report), outputText: current.outputText, created: false };
+    }
+    // Identical outputText has the same fingerprint; compare directly to keep the IDB transaction active.
+    const existing = snapshots.find((snapshot) => snapshot.date === report.date && !isFinalizedReportExpired(snapshot.finalizedAt)
+      && (report.shared ? snapshot.shared?.userId === report.shared.userId && snapshot.shared?.siteId === report.shared.siteId : !snapshot.shared)
+      && snapshot.outputText === outputText);
+    if (existing) {
+      tx.objectStore('daily_memory_commits').put({ id: commitId, fingerprint, snapshotId: existing.id, outputText, committedAt: existing.finalizedAt } satisfies DailyMemoryCommit);
+      await txDone(tx);
+      return { snapshot: existing, retainedDraft, outputText, created: false };
+    }
     const [sites, trades, vendors, tasks, locations, types, materialItems] = await Promise.all([
       request(tx.objectStore('sites').getAll()) as Promise<NamedMemory[]>, request(tx.objectStore('trade_types').getAll()) as Promise<NamedMemory[]>, request(tx.objectStore('trade_vendors').getAll()) as Promise<NamedMemory[]>, request(tx.objectStore('trade_tasks').getAll()) as Promise<NamedMemory[]>, request(tx.objectStore('location_memories').getAll()) as Promise<NamedMemory[]>, request(tx.objectStore('material_types').getAll()) as Promise<MaterialType[]>, request(tx.objectStore('material_memory_items').getAll()) as Promise<MaterialMemoryItem[]>,
     ]);
