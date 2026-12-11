@@ -63,10 +63,10 @@ import type { TradeSection, WorkItem } from '../domain/daily';
 
 const locked = () =>
   isReadOnlySite() || appState.dateSwitching || appState.workspaceSwitching;
-const source = (rows: { id: string; name: string }[]): SearchSource => ({
+const source = (rows: { id: string; name: string; status?: 'candidate' | 'confirmed' }[]): SearchSource => ({
   search: (query) => {
     const result: SearchableItem[] = rows
-      .filter((row) => row.name.includes(query))
+      .filter((row) => (row.status ?? 'confirmed') === 'confirmed' && row.name.includes(query))
       .map((row) => ({ id: row.id, label: row.name }));
     if (query.trim() && !result.some((row) => row.label === query.trim()))
       result.push({ id: 'create', label: query.trim() });
