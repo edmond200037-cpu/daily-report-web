@@ -26,6 +26,7 @@ export function assertRenderablePayload(value: unknown): void {
     if (!node || typeof node !== 'object') return;
     for (const [key, child] of Object.entries(node)) {
       if (textFields.has(key) && typeof child !== 'string') throw new Error(`同步欄位 ${key} 必須是文字。`);
+      if (key === 'safetyCard' && typeof child !== 'boolean') throw new Error('同步欄位 safetyCard 必須是布林值。');
       if (arrays.has(key) && !Array.isArray(child)) throw new Error(`同步欄位 ${key} 必須是集合。`);
       if (key === 'sortOrder' && (typeof child !== 'number' || !Number.isFinite(child))) throw new Error('同步排序必須是數字。');
       if (key === 'activeTab' && !['engineering', 'supplies', 'contacts', 'special'].includes(String(child))) throw new Error('非法日報分頁。');

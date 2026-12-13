@@ -35,6 +35,7 @@ function tradeFieldSelector(id: string, field?: 'safetyCardHolders'): string {
 export async function focusTrade(id: string, field?: 'safetyCardHolders'): Promise<HTMLElement | null> {
   if (!appState.daily.trade(id)) return null;
   appState.daily.expandedId = id;
+  if (field === 'safetyCardHolders') appState.safetyCardExpandedTradeId = id;
   await renderApp();
   if (!appState.daily.trade(id)) return null;
   const selector = tradeFieldSelector(id, field);

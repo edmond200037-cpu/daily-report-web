@@ -1,6 +1,7 @@
 import { createDailyDraft, createTrade, createWorkItem, type DailyReportV3, type TradeSection } from '../domain/daily';
 import { normalizeBuilding } from './floor';
 import { normalizeName } from '../format/normalization';
+import { contactTaskParts } from './entry-workflow';
 
 export function carryForwardTrades(source: DailyReportV3): TradeSection[] {
   return source.tradeSections.map((old, index) => ({
@@ -8,6 +9,7 @@ export function carryForwardTrades(source: DailyReportV3): TradeSection[] {
     safetyCardHolders: '',
     workItems: old.workItems.map((work, order) => ({
       ...createWorkItem(order),
+      ...(work.safetyCard === undefined ? {} : { safetyCard: work.safetyCard }),
       buildingRaw: normalizeBuilding(work.buildingRaw ?? ''),
       taskId: work.taskId, taskTextSnapshot: work.taskTextSnapshot,
       locationId: work.locationId, locationTextSnapshot: work.locationTextSnapshot,
@@ -17,18 +19,50 @@ export function carryForwardTrades(source: DailyReportV3): TradeSection[] {
   }));
 }
 
+/** Build new work from scheduled contacts without changing either input. */
+export function applyDueContacts(trades: TradeSection[], sources: DailyReportV3[], date: string): { trades: TradeSection[]; contactsApplied: number } {
+  const result = structuredClone(trades);
+  let contactsApplied = 0;
+  for (const source of sources) {
+    if (source.date >= date) continue;
+    for (const contact of source.contacts) {
+      for (const item of contact.items) {
+        const parts = contactTaskParts(item.content, source.date);
+        if (parts.date !== date) continue;
+        const details = /（數量／規格：([^]*)）$/.exec(parts.text);
+        const text = (details ? parts.text.slice(0, details.index) : parts.text).trim();
+        if (!text) continue;
+        let trade = result.find((row) =>
+          ((row.tradeTypeId && row.tradeTypeId === contact.tradeTypeId) || normalizeName(row.tradeNameSnapshot) === normalizeName(contact.tradeNameSnapshot)) &&
+          ((row.vendorId && row.vendorId === contact.vendorId) || normalizeName(row.vendorNameSnapshot) === normalizeName(contact.vendorNameSnapshot)));
+        if (!trade) {
+          trade = createTrade(contact.tradeNameSnapshot, contact.vendorNameSnapshot, result.length, contact.tradeTypeId, contact.vendorId);
+          result.push(trade);
+        }
+        if (trade.workItems.some((work) => normalizeName(work.taskTextSnapshot) === normalizeName(text))) continue;
+        trade.workItems.push({ ...createWorkItem(trade.workItems.length), taskTextSnapshot: text, note: details?.[1] ?? '' });
+        contactsApplied += 1;
+      }
+    }
+  }
+  return { trades: result, contactsApplied };
+}
+
 /** Re-read after pulling: an existing local or downloaded draft always wins. Offline pull failures keep local use available. */
 export async function prepareTodayDraft(date: string, dependencies: {
   loadToday: () => Promise<DailyReportV3 | undefined>;
-  loadPrevious: () => Promise<DailyReportV3 | undefined>;
+  /** Newest date first, scoped to the current user and site. */
+  loadEarlier: () => Promise<DailyReportV3[]>;
   pull?: () => Promise<unknown>;
-}): Promise<{ report: DailyReportV3; carried: TradeSection[] }> {
+}): Promise<{ report: DailyReportV3; carried: TradeSection[]; contactsApplied: number }> {
   const existing = await dependencies.loadToday();
   if (dependencies.pull) { try { await dependencies.pull(); } catch { /* Offline: retain local draft and allow carry-forward. */ } }
-  const current = await dependencies.loadToday() ?? existing;
-  if (current) return { report: current, carried: [] };
-  const source = await dependencies.loadPrevious();
-  return { report: createDailyDraft(source?.siteId ?? null, source?.siteNameSnapshot ?? '', date), carried: source ? carryForwardTrades(source) : [] };
+  const current = dependencies.pull ? await dependencies.loadToday() ?? existing : existing;
+  if (current) return { report: current, carried: [], contactsApplied: 0 };
+  const earlier = await dependencies.loadEarlier();
+  const source = earlier[0];
+  const applied = applyDueContacts(source ? carryForwardTrades(source) : [], earlier, date);
+  return { report: createDailyDraft(source?.siteId ?? null, source?.siteNameSnapshot ?? '', date), carried: applied.trades, contactsApplied: applied.contactsApplied };
 }
 
 /** UI-only; use names so independently created IDs from two devices can still be flagged. */

@@ -1,14 +1,21 @@
 import type { DailyReportV3, TradeSection } from '../domain/daily';
+import { formatDate } from '../format/date-format';
 import { groupOutputTrades } from './daily-output-model';
 
 type SafetyCardIssue = { tradeId: string; kind: 'missing' | 'invalid'; message: string };
 
-function safetyCardIssue(trade: TradeSection): SafetyCardIssue | undefined {
+export function safetyCardIssue(trade: TradeSection): SafetyCardIssue | undefined {
   const value = trade.safetyCardHolders ?? '';
   if (!value.trim()) return { tradeId: trade.id, kind: 'missing', message: '未調查' };
   if (!/^(0|[1-9]\d*)$/.test(value)) return { tradeId: trade.id, kind: 'invalid', message: '職安卡取得人數只能輸入 0 或正整數。' };
-  if (BigInt(value) > BigInt(trade.workerCount)) return { tradeId: trade.id, kind: 'invalid', message: '職安卡取得人數不可超過施工人數。' };
+  if (/^\d+$/.test(trade.workerCount) && BigInt(value) > BigInt(trade.workerCount)) return { tradeId: trade.id, kind: 'invalid', message: '職安卡取得人數不可超過施工人數。' };
   return undefined;
+}
+
+export function effectiveSafetyCardWorkIds(trade: TradeSection): string[] {
+  const works = [...trade.workItems].sort((a, b) => a.sortOrder - b.sortOrder);
+  const selected = works.filter((work) => work.safetyCard === true);
+  return (selected.length ? selected : works.filter((work) => work.taskTextSnapshot.trim()).slice(0, 1)).map((work) => work.id);
 }
 
 export function safetyCardIssues(report: DailyReportV3): Array<{ tradeId: string; kind: 'missing' | 'invalid'; message: string }> {
@@ -22,16 +29,19 @@ export function formatSafetyCardReport(report: DailyReportV3): string {
   const groups = groupOutputTrades(report).flatMap((group) => {
     const items = group.sections.flatMap((trade) => {
       if (safetyCardIssue(trade)) return [];
-      const tasks = [...new Set(trade.workItems.map((item) => item.taskTextSnapshot.trim()).filter(Boolean))].join('、');
+      const tasks = [...new Set(effectiveSafetyCardWorkIds(trade).map((id) => trade.workItems.find((work) => work.id === id)!.taskTextSnapshot.trim()).filter(Boolean))].join('、');
       if (!tasks) return [];
       const holders = BigInt(trade.safetyCardHolders!);
       const workers = BigInt(trade.workerCount);
-      const result = holders === workers ? '皆取得' : holders === 0n ? '皆未取得' : `${holders}工取得、${workers - holders}工未取得`;
+      const result = holders === workers ? `${workers}工已取得` : holders === 0n ? `${workers}工未取得` : `${holders}工已取得、${workers - holders}工未取得`;
       return [`${tasks}(${trade.workerCount}工-${result})。`];
     });
     if (!items.length) return [];
     const title = /(?:工|工班)$/.test(group.title) ? group.title : `${group.title}工班`;
-    return [`${title}:\n${items.map((item, index) => `${index + 1}.${item}`).join('\n')}`];
+    return [`${title}:\n${items.join('\n')}`];
   });
-  return groups.length ? `職安卡:\n${groups.join('\n\n')}` : '';
+  if (!groups.length) return '';
+  const date = formatDate(report.date).replace(/^(\d+)\/(\d+)（(.)）$/, (_, month: string, day: string, weekday: string) => `${month.padStart(2, '0')}/${day.padStart(2, '0')}(${weekday})`);
+  const site = report.siteNameSnapshot.trim();
+  return `${site ? `${site}:${date}\n` : ''}職安卡:\n\n${groups.join('\n\n')}`;
 }

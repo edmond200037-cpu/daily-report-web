@@ -282,6 +282,32 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
       await denied(() => daily(sessions.editor, date, [{ ...change, value: 2 }]), '22023');
       await denied(() => daily(sessions.editor, date, [{ ...change, field: 'unknownBuilding' }]), '22023');
     });
+    await check('work safetyCard boolean survives nested/direct upsert, set and clearing', async () => {
+      const id = randomUUID(), wid = randomUUID(), date = '2026-12-12';
+      const item = { ...work(wid, '綁筋'), safetyCard: true };
+      const entry = { ...trade(id), workItems: [item] };
+      const payload = async () => (await admin.query('select payload from public.daily_drafts where site_id=$1 and report_date=$2', [site, date])).rows[0].payload;
+      assert.equal((await daily(sessions.editor, date, [upsert('tradeSections', entry)])).status, 'applied');
+      assert.deepEqual((await payload()).tradeSections, [entry]);
+      const change = { op: 'set', collection: 'workItems', parentId: id, id: wid, field: 'safetyCard', value: false };
+      for (const value of [false, true, false]) {
+        assert.equal((await daily(sessions.editor, date, [{ ...change, value }])).status, 'applied');
+        assert.deepEqual((await payload()).tradeSections[0].workItems, [{ ...item, safetyCard: value }]);
+      }
+      for (const safetyCard of [true, false]) {
+        assert.equal((await daily(sessions.editor, date, [upsert('workItems', { ...item, safetyCard }, id)])).status, 'applied');
+        assert.equal((await payload()).tradeSections[0].workItems[0].safetyCard, safetyCard);
+      }
+      const before = await payload();
+      for (const value of ['true', 'false', '', 0, 1, null, [], {}]) {
+        await denied(() => daily(sessions.editor, date, [{ ...change, value }]), '22023');
+        await denied(() => daily(sessions.editor, date, [upsert('workItems', { ...item, safetyCard: value }, id)]), '22023');
+        await denied(() => daily(sessions.editor, date, [upsert('tradeSections', { ...entry, workItems: [{ ...item, safetyCard: value }] })]), '22023');
+        assert.deepEqual(await payload(), before, 'Rejected safetyCard mutations must preserve stored data');
+      }
+      await denied(() => daily(sessions.editor, date, [{ ...change, field: 'unknownSafetyCard' }]), '22023');
+      assert.deepEqual(await payload(), before);
+    });
     await check('unknown trade fields are still rejected for upsert and set', async () => {
       const id = randomUUID(), date = '2026-12-09';
       await daily(sessions.editor, date, [upsert('tradeSections', trade(id))]);
@@ -388,9 +414,16 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
       const operations = (await admin.query('select count(*)::int as count from public.sync_operations')).rows[0].count;
       const file = (await readdir(new URL('supabase/migrations/', root))).find(name => name.endsWith('_sync_maintenance.sql'));
       assert.ok(file, 'Official maintenance migration must exist');
-      await admin.query(await readFile(new URL(`supabase/migrations/${file}`, root), 'utf8'));
-      assert.deepEqual(await snapshot(), before);
-      assert.equal((await admin.query('select count(*)::int as count from public.sync_operations')).rows[0].count, operations);
+      const migration = await readFile(new URL(`supabase/migrations/${file}`, root), 'utf8');
+      const body = /^(?:--[^\r\n]*\r?\n)*begin;\r?\n([\s\S]+)\r?\ncommit;\s*$/i.exec(migration)?.[1];
+      assert.ok(body, 'Maintenance migration must have a single outer transaction');
+      // The historical migration replaces RPCs that later migrations extend.
+      await admin.query('begin');
+      try {
+        await admin.query(body);
+        assert.deepEqual(await snapshot(), before);
+        assert.equal((await admin.query('select count(*)::int as count from public.sync_operations')).rows[0].count, operations);
+      } finally { await admin.query('rollback'); }
     });
     await check('approved or rejected requests cannot overwrite existing members', async () => {
       const approved = randomUUID(), rejected = randomUUID(), pending = randomUUID();

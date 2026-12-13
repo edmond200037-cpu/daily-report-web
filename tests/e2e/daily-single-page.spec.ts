@@ -177,7 +177,8 @@ for (const width of [360, 390, 430]) {
     await expect(page.locator('[data-special]')).toHaveCount(0);
     const undo = page.getByRole('button', { name: '復原', exact: true });
     await expect(undo).toBeVisible();
-    expect((await undo.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await undo.click({ trial: true });
+    await expect.poll(() => undo.evaluate((button) => button.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     await undo.click();
     await expect(page.locator(`[data-special="${id}"]`)).toContainText(
       '取消後仍可復原的事項',

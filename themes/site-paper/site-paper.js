@@ -595,6 +595,15 @@ export const sitePaperTheme = {
           "flexShrink": "0"
         }
       }
+    },
+    "toggle-button": {
+      "base": {
+        "border": "var(--border-width) solid var(--color-text-secondary)"
+      },
+      "isPressed:true": {
+        "backgroundColor": "var(--color-accent)",
+        "color": "var(--color-on-accent)"
+      }
     }
   },
   __onDark: {

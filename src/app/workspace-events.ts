@@ -1,4 +1,4 @@
-import { loadDailyDraftForDate, loadPreviousDailyDraft } from '../data/daily-repository';
+import { loadDailyDraftForDate, loadEarlierDailyDrafts } from '../data/daily-repository';
 import { createDailyDraft } from '../domain/daily';
 import { localToday } from '../format/date-format';
 import { createAutoDateRollover } from '../daily/auto-date';
@@ -11,7 +11,7 @@ import { isReadOnlySite, scheduleBackgroundSync, refreshDailySyncStatus } from '
 import { readOnlyDailyActions } from '../daily/views/daily-view';
 import { persistEntryDraft, capturePendingWork, showEntrySaveError } from '../daily/views/daily-entry';
 import { notifyReact } from './react-store';
-export const automaticDateNotice = { pending: false, carried: false };
+export const automaticDateNotice = { pending: false, carried: false, contactsApplied: 0 };
 export function activeDailyEditorDialog(): HTMLElement | undefined {
   return [...document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"][aria-modal="true"]')].find((dialog) => {
     const label = dialog.getAttribute('aria-label') ?? dialog.getAttribute('aria-labelledby')?.split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ') ?? '';
@@ -31,27 +31,40 @@ export async function startAutomaticDailyDate(): Promise<void> {
   await automaticDailyDate.check(true);
 }
 export async function switchDailyDate(nextDate: string, automatic = false): Promise<void> {
-  if (!nextDate || nextDate === appState.daily.report.date || appState.dateSwitching || appState.workspaceSwitching) return;
-  appState.dateSwitching = true; appState.activeSyncEpoch += 1; app.inert = true; notifyReact();
+  if (!nextDate || nextDate === appState.daily.report.date || appState.dateSwitching || appState.workspaceSwitching || appState.workspaceLoadError) return;
+  appState.dateSwitching = true;
+  const epoch = ++appState.activeSyncEpoch;
+  const sameWorkspace = () => epoch === appState.activeSyncEpoch && !appState.workspaceLoadError;
+  app.inert = true; notifyReact();
   try {
     persistEntryDraft();
     if (!isReadOnlySite()) { capturePendingWork(); await appState.daily.flush(); }
+    if (!sameWorkspace()) return;
     automaticDateNotice.carried = false;
+    automaticDateNotice.contactsApplied = 0;
     if (automatic) {
       const scope = await loadActiveSharedScope();
+      if (!sameWorkspace()) return;
       const prepared = await prepareTodayDraft(nextDate, {
         loadToday: () => loadDailyDraftForDate(nextDate),
-        loadPrevious: () => loadPreviousDailyDraft(nextDate),
-        pull: scope && navigator.onLine ? () => runSyncOnce(scope, false) : undefined,
+        loadEarlier: () => loadEarlierDailyDrafts(nextDate),
+        pull: scope && navigator.onLine ? async () => { if (sameWorkspace()) await runSyncOnce(scope, false); } : undefined,
       });
+      if (!sameWorkspace()) return;
       appState.daily.replaceReport(prepared.report);
       if (prepared.carried.length && !isReadOnlySite()) {
         appState.daily.update(() => { appState.daily.report.tradeSections = prepared.carried; });
         await appState.daily.flush();
+        if (!sameWorkspace()) return;
         automaticDateNotice.carried = true;
+        automaticDateNotice.contactsApplied = prepared.contactsApplied;
         window.setTimeout(() => { automaticDateNotice.carried = false; notifyReact(); }, 8_000);
       }
-    } else appState.daily.replaceReport((await loadDailyDraftForDate(nextDate)) ?? createDailyDraft(null, '', nextDate));
+    } else {
+      const draft = await loadDailyDraftForDate(nextDate);
+      if (!sameWorkspace()) return;
+      appState.daily.replaceReport(draft ?? createDailyDraft(null, '', nextDate));
+    }
     appState.daily.expandedId = null; appState.dailyBasicsExpanded = false;
     await refreshDailySyncStatus(); await renderApp();
   } catch (error) { showEntrySaveError(error); await renderApp(); }

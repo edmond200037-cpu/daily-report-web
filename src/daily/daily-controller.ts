@@ -78,6 +78,12 @@ export class DailyController {
   private markDraft(tradeId: string | null | undefined): void { const trade = tradeId ? this.trade(tradeId) : undefined; if (trade) trade.status = 'draft'; }
   updateTradeOutputData(tradeId: string, mutator: (trade: TradeSection) => void): boolean { const trade = this.trade(tradeId); if (!trade) return false; const before = JSON.stringify(trade); mutator(trade); if (before === JSON.stringify(trade)) return false; this.update(() => this.markDraft(tradeId)); return true; }
   updateSafetyCardHolders(tradeId: string, value: string): boolean { const trade = this.trade(tradeId); if (!trade || trade.safetyCardHolders === value) return false; this.update(() => { trade.safetyCardHolders = value; }); return true; }
+  updateWorkItemSafetyCard(tradeId: string, workId: string, value: boolean): boolean {
+    const work = this.trade(tradeId)?.workItems.find((item) => item.id === workId);
+    if (!work || (work.safetyCard === true) === value) return false;
+    this.update(() => { work.safetyCard = value; });
+    return true;
+  }
   // A material connection changes material ownership, not the completed construction record.
   connectMaterial(tradeId: string, materialId: string): { previousTradeId: string | null; targetTradeId: string } | undefined { const entry = this.materialEntry(materialId); const target = this.trade(tradeId); if (!entry || !target) return undefined; const previousTradeId = entry.entryType === 'independent' ? entry.connectedTradeSectionId ?? null : null; if (previousTradeId === tradeId) return undefined; this.update(() => { entry.entryType = 'independent'; entry.connectedTradeSectionId = tradeId; }); return { previousTradeId, targetTradeId: tradeId }; }
   disconnectMaterial(materialId: string): MaterialConnectionUndo | undefined { const entry = this.materialEntry(materialId); const tradeId = entry?.entryType === 'independent' ? entry.connectedTradeSectionId : null; if (!entry || !tradeId) return undefined; this.update(() => { entry.entryType = 'normal'; entry.connectedTradeSectionId = null; }); return { materialId, tradeId }; }
