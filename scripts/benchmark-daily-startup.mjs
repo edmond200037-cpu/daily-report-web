@@ -12,11 +12,15 @@ const { values: args } = parseArgs({ options: {
   samples: { type: 'string', default: '9' }, cpu: { type: 'string', default: '4' },
   channel: { type: 'string', default: 'chrome' }, out: { type: 'string' },
   'compare-build': { type: 'string' }, 'compare-label': { type: 'string', default: 'compare' },
+  'compare-stored': { type: 'boolean', default: false },
+  profile: { type: 'boolean', default: false },
 } });
 const samples = Number(args.samples);
 const cpu = Number(args.cpu);
 assert(Number.isInteger(samples) && samples >= 1 && samples <= 30);
 assert(Number.isFinite(cpu) && cpu >= 1 && cpu <= 16);
+assert(!args['compare-stored'] || args['compare-build'], '--compare-stored requires --compare-build');
+assert(!args.profile || args.out, '--profile requires --out to save raw CDP samples');
 const prefix = '/daily-report-web/';
 const cta = '[data-daily-action="add-trade"]';
 const task = '實測鋼筋綁紮';
@@ -50,8 +54,20 @@ const contextOptions = {
 };
 
 async function installStartupMarkers(page) {
-  await page.addInitScript(({ cta }) => {
-    const trace = window.dailyStartupTrace = { opens: [], transactions: [], ready: null };
+  await page.addInitScript(({ cta, task, profile }) => {
+    const trace = window.dailyStartupTrace = { opens: [], transactions: [], ready: null, addClick: null, workInput: null, preview: null, longTasks: [] };
+    if (profile && PerformanceObserver.supportedEntryTypes.includes('longtask')) {
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) trace.longTasks.push({ start: entry.startTime, duration: entry.duration });
+      });
+      observer.observe({ type: 'longtask', buffered: true });
+    }
+    document.addEventListener('click', (event) => {
+      if (trace.addClick === null && event.target instanceof Element && event.target.closest(cta)) trace.addClick = performance.now();
+    }, true);
+    document.addEventListener('input', (event) => {
+      if (trace.workInput === null && event.target instanceof HTMLInputElement && event.target.value === task) trace.workInput = performance.now();
+    }, true);
     const dbOpen = IDBFactory.prototype.open;
     IDBFactory.prototype.open = function (...args) {
       const entry = { start: performance.now(), end: null, upgrade: false };
@@ -70,13 +86,17 @@ async function installStartupMarkers(page) {
       return tx;
     };
     const observer = new MutationObserver(() => {
-      if (trace.ready !== null) return;
-      const button = document.querySelector(cta);
-      if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true' || button.closest('[inert]')) return;
-      if (button.getClientRects().length) trace.ready = performance.now();
+      if (trace.ready === null) {
+        const button = document.querySelector(cta);
+        if (button && !button.disabled && button.getAttribute('aria-disabled') !== 'true' && !button.closest('[inert]') && button.getClientRects().length) trace.ready = performance.now();
+      }
+      if (trace.workInput !== null && trace.preview === null && document.querySelector('[data-entry-preview] pre')?.textContent.includes(task)) {
+        trace.preview = performance.now();
+        observer.disconnect();
+      }
     });
-    observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'inert', 'hidden'] });
-  }, { cta });
+    observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'inert', 'hidden'], characterData: true });
+  }, { cta, task, profile: args.profile });
 }
 
 async function createStoredExample(browser, url) {
@@ -149,6 +169,10 @@ async function sample(browser, url, name, storageState) {
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
     await cdp.send('Performance.enable');
     const prior = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]));
+    if (args.profile) {
+      await cdp.send('Profiler.enable');
+      await cdp.send('Profiler.start');
+    }
     const response = await page.goto(url + '#daily', { waitUntil: 'commit' });
     assert.equal(response?.status(), 200);
     const add = page.getByRole('button', { name: '新增施工紀錄', exact: true });
@@ -176,6 +200,14 @@ async function sample(browser, url, name, storageState) {
         jsFiles: js.map((entry) => ({ file: new URL(entry.name).pathname.split('/').at(-1), bytes: entry.decodedBodySize })),
       };
     });
+    const diagnostics = args.profile ? {
+      cpuProfile: (await cdp.send('Profiler.stop')).profile,
+      ...await page.evaluate(() => ({
+        longTasks: window.dailyStartupTrace.longTasks,
+        bootstrapMeasures: performance.getEntries().filter((entry) => entry.name.startsWith('phase4:'))
+          .map((entry) => ({ name: entry.name, start: entry.startTime, duration: entry.duration })),
+      })),
+    } : undefined;
     const metrics = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]));
     const metric = (key) => key in metrics && key in prior ? Math.round((metrics[key] - prior[key]) * 1000) : null;
     if (name === 'stored-history') {
@@ -196,13 +228,21 @@ async function sample(browser, url, name, storageState) {
     await work.fill(task);
     const preview = page.locator('[data-entry-preview] pre').filter({ hasText: task });
     await preview.waitFor();
-    const previewMs = await page.evaluate(() => performance.now());
+    const marks = await page.evaluate(() => {
+      const { addClick, workInput, preview } = window.dailyStartupTrace;
+      return { addClick, workInput, preview };
+    });
+    assert(marks.addClick !== null && marks.workInput !== null && marks.preview !== null, 'missing first usable preview markers');
+    assert(marks.addClick <= marks.workInput && marks.workInput <= marks.preview);
+    const previewMs = marks.preview;
+    const clickToPreviewMs = marks.preview - marks.addClick;
+    const inputToPreviewMs = marks.preview - marks.workInput;
     assert.equal(await work.inputValue(), task);
     assert.equal(await page.locator('[data-inline-work]').count(), initialRows, 'work item must remain uncommitted');
     assert.equal(await work.evaluate((node) => node === document.activeElement), true, 'composer retained focus');
     assert.deepEqual(pageErrors, [], 'no page errors');
     assert.deepEqual(foreign, [], 'no external requests in local build');
-    return { ...startup, previewMs, scriptMs: metric('ScriptDuration'), taskMs: metric('TaskDuration'), layoutMs: metric('LayoutDuration'), uncommittedValidated: true, storedDraftValidated: name === 'stored-history' };
+    return { ...startup, diagnostics, previewMs, clickToPreviewMs, inputToPreviewMs, scriptMs: metric('ScriptDuration'), taskMs: metric('TaskDuration'), layoutMs: metric('LayoutDuration'), uncommittedValidated: true, storedDraftValidated: name === 'stored-history' };
   } finally { await context.close(); }
 }
 
@@ -225,19 +265,22 @@ try {
   const report = {
     label: args.label, browser: browser.version(), platform: process.platform, node: process.version,
     throttleCpu: cpu, viewport: contextOptions.viewport, route: prefix + '#daily',
+    profiler: args.profile ? 'Chrome CPU sampling enabled; do not compare these wall times with unprofiled runs' : 'disabled',
     protocol: 'loopback, fresh browser context per visit, no service worker, HTTP cache disabled; timings from navigation start; no real data',
   };
   if (args['compare-build']) {
     assert.notEqual(args.label, args['compare-label'], 'labels must differ');
     const compare = await serveProduction(args['compare-build']);
     servers.push(compare.server);
-    const a = { url: primary.url, label: args.label };
-    const b = { url: compare.url, label: args['compare-label'] };
+    const mode = args['compare-stored'] ? 'stored-history' : 'fresh';
+    const a = { url: primary.url, label: args.label, storageState: args['compare-stored'] ? await createStoredExample(browser, primary.url) : undefined };
+    const b = { url: compare.url, label: args['compare-label'], storageState: args['compare-stored'] ? await createStoredExample(browser, compare.url) : undefined };
+    report.fixture = mode;
     report.results = { [a.label]: [], [b.label]: [] };
-    for (const item of [a, b]) await sample(browser, item.url, 'fresh');
+    for (const item of [a, b]) await sample(browser, item.url, mode, item.storageState);
     for (let index = 0; index < samples; index++) {
       for (const item of index % 2 === 0 ? [a, b] : [b, a]) {
-        report.results[item.label].push(await sample(browser, item.url, 'fresh'));
+        report.results[item.label].push(await sample(browser, item.url, mode, item.storageState));
       }
     }
   } else {
