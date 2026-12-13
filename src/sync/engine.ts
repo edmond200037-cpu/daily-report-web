@@ -69,6 +69,12 @@ async function pushOperation(operation: SyncOperation): Promise<MutationResult> 
   return data as MutationResult;
 }
 
+// The legacy current slot is shared by every local and shared workspace.
+function isSharedDraftFor(report: DailyReportV3 | undefined, scope: SharedScope, date: string): report is DailyReportV3 {
+  return report?.date === date && report.shared?.reportDate === date
+    && report.shared.userId === scope.userId && report.shared.siteId === scope.siteId;
+}
+
 async function acceptMutation(operation: SyncOperation, result: MutationResult): Promise<void> {
   const database = await openDatabase() as IDBDatabase;
   try {
@@ -91,21 +97,22 @@ async function acceptMutation(operation: SyncOperation, result: MutationResult):
       const partition = await request(store.get(id)) as WaterPartition | undefined;
       if (partition) store.put({ ...partition, revision: Math.max(partition.revision, result.revision), updatedAt: new Date().toISOString() });
     } else {
-      const draftStore = tx.objectStore('live_report_draft');
-      const draft = await request(draftStore.get('current')) as DailyReportV3 | undefined;
       const reportDate = dailyOperationDate(operation);
       if (reportDate) {
+        const draftStore = tx.objectStore('live_report_draft');
+        const draft = await request(draftStore.get('current')) as DailyReportV3 | undefined;
+        const current = isSharedDraftFor(draft, operation, reportDate) ? draft : undefined;
         const partitions = tx.objectStore('draft_partitions');
         const partitionId = `${operation.userId}:${operation.siteId}:${reportDate}`;
         const partition = await request(partitions.get(partitionId)) as { report: DailyReportV3 } | undefined;
-        const local = partition?.report ?? (draft?.date === reportDate ? draft : undefined);
+        const local = partition?.report ?? current;
         if (local) {
           const previousRevision = local.shared?.revision ?? 0;
           local.shared = { userId: operation.userId, siteId: operation.siteId, cloudId: result.entity_id, reportDate, revision: Math.max(previousRevision, result.revision) };
           partitions.put({ id: partitionId, userId: operation.userId, siteId: operation.siteId, reportDate, report: structuredClone(local), updatedAt: new Date().toISOString() });
-          if (draft?.date === reportDate && (!draft.shared || (draft.shared.userId === operation.userId && draft.shared.siteId === operation.siteId))) {
-            draft.shared = structuredClone(local.shared);
-            draftStore.put(draft);
+          if (current) {
+            current.shared = structuredClone(local.shared);
+            draftStore.put(current);
           }
         }
       }
@@ -193,6 +200,7 @@ async function applyRemoteDraft(scope: SharedScope, change: ChangeRow, remote: R
     const tx = database.transaction(['live_report_draft', 'draft_partitions', 'sync_outbox', 'sync_conflicts', 'sync_cursors'], 'readwrite');
     const draftStore = tx.objectStore('live_report_draft');
     const current = await request(draftStore.get('current')) as DailyReportV3 | undefined;
+    const canMirrorCurrent = !current || isSharedDraftFor(current, scope, remote.report_date);
     const queue = await request(tx.objectStore('sync_outbox').getAll()) as SyncOperation[];
     const pending = matchingDailyOperations(queue, scope, remote.report_date);
     const pendingPatches = pending.filter((row) => row.entity === 'daily-patch');
@@ -207,7 +215,7 @@ async function applyRemoteDraft(scope: SharedScope, change: ChangeRow, remote: R
       // Keep queued request identity unchanged. The RPC resolves a daily row by
       // site/date, and changing entityId after an uncertain response would
       // break its mutation-id idempotency hash.
-      if (!current || current.date === remote.report_date) draftStore.put(report);
+      if (canMirrorCurrent) draftStore.put(report);
       tx.objectStore('draft_partitions').put({ id: `${scope.userId}:${scope.siteId}:${remote.report_date}`, userId: scope.userId, siteId: scope.siteId, reportDate: remote.report_date, report: structuredClone(report), updatedAt: new Date().toISOString() });
       outcome = 'pulled';
     } else if (pendingLegacy.length) {
@@ -229,7 +237,7 @@ async function applyRemoteDraft(scope: SharedScope, change: ChangeRow, remote: R
         const report = recovered as unknown as DailyReportV3;
         report.id = 'current'; report.shared = { userId: scope.userId, siteId: scope.siteId, cloudId: remote.id, reportDate: remote.report_date, revision: remote.revision };
         tx.objectStore('draft_partitions').put({ id: `${scope.userId}:${scope.siteId}:${remote.report_date}`, userId: scope.userId, siteId: scope.siteId, reportDate: remote.report_date, report: structuredClone(report), updatedAt: now });
-        if (!current || current.date === remote.report_date) draftStore.put(report);
+        if (canMirrorCurrent) draftStore.put(report);
       }
       outcome = 'conflict';
     } else if (current && current.date === remote.report_date && !current.shared && hasDraftContent(current)) {
@@ -242,7 +250,7 @@ async function applyRemoteDraft(scope: SharedScope, change: ChangeRow, remote: R
       const next = structuredClone(remote.payload);
       next.id = 'current'; next.shared = { userId: scope.userId, siteId: scope.siteId, cloudId: remote.id, reportDate: remote.report_date, revision: remote.revision };
       tx.objectStore('draft_partitions').put({ id: `${scope.userId}:${scope.siteId}:${remote.report_date}`, userId: scope.userId, siteId: scope.siteId, reportDate: remote.report_date, report: structuredClone(next), updatedAt: new Date().toISOString() });
-      if (!current || current.date === remote.report_date) draftStore.put(next);
+      if (canMirrorCurrent) draftStore.put(next);
       outcome = 'pulled';
     }
     const cursor: SyncCursor = { id: cursorId(scope), ...scope, cursor: change.sequence, updatedAt: new Date().toISOString() };

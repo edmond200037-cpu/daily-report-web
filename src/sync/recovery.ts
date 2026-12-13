@@ -295,7 +295,11 @@ export async function applySyncRecovery(scope: SharedScope, expectedFingerprint:
         const report = structuredClone(cloud.payload); report.id = 'current'; report.shared = { ...scope, cloudId: cloud.id, reportDate: date, revision: cloud.revision };
         tx.objectStore('draft_partitions').put({ id: `${scope.userId}:${scope.siteId}:${date}`, ...scope, reportDate: date, report, updatedAt: now });
         const current = await request(tx.objectStore('live_report_draft').get('current')) as DailyReportV3 | undefined;
-        if (!current || current.date === date) tx.objectStore('live_report_draft').put(report);
+        // Recover the selected shared partition without replacing another workspace's legacy current slot.
+        if (!current || (current.date === date && current.shared?.reportDate === date
+          && current.shared.userId === scope.userId && current.shared.siteId === scope.siteId)) {
+          tx.objectStore('live_report_draft').put(report);
+        }
       } else if (latest) {
         queue.put({ ...latest, id: crypto.randomUUID(), mutationId: crypto.randomUUID(), baseRevision: 0, status: 'pending', attempts: 0,
           lastError: undefined, lastErrorCode: undefined, lastErrorHint: undefined, retryable: true, nextAttemptAt: now, createdAt: now, updatedAt: now });
