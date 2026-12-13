@@ -106,6 +106,16 @@ describe('單筆日報輸出預覽', () => {
     expect(previewContactEntry(report, editor)).toBe(expected);
   });
 
+  it('進料和聯絡預覽先套用儲存時的空白正規化，保持輸入原樣', () => {
+    const { report, material, editor } = fixture();
+    material.itemName = '  D   13  ';
+    editor.value.vendorNameSnapshot = '  廠商　 A ';
+    expect(previewMaterialEntry(report, material)).toContain('D 13');
+    expect(previewContactEntry(report, editor)).toContain('廠商 A');
+    expect(material.itemName).toBe('  D   13  ');
+    expect(editor.value.vendorNameSnapshot).toBe('  廠商　 A ');
+  });
+
   it('空白內容及不存在施工紀錄回傳空字串', () => {
     const { report, trade, editor } = fixture();
     trade.workItems = [];

@@ -1,10 +1,10 @@
+import { normalizeName, cleanText as cleanName } from '../format/normalization';
 import { normalizeFloor, comparableFloor, normalizeBuilding } from '../daily/floor';
 import { assertSafePayload } from '../sync/payload-safety';
 import type { SharedScope } from '../domain/shared';
-import { contactTaskMemoryText } from '../daily/entry-workflow';
 import { DailyEditConflict, dailyDraftContent, mergeEditorIntent, refreshCompleteness } from '../daily/input-workflow';
 import { DAILY_TEMPLATE_VERSION, timestamp, type DailyReportV3, type FinalizedDailyReport, type TradeSection, type WorkItem, type MaterialEntry, type ContactItem } from '../domain/daily';
-import { openDatabase, STORES } from './db.js';
+import { request, withTransaction, openDatabase, STORES, transactionDone as txDone } from './db.js';
 import { loadActiveSharedScope } from '../sync/context';
 import { loadSharedContext } from './local/shared-context';
 import { canEditSite } from '../domain/shared';
@@ -18,17 +18,14 @@ export interface NamedMemory { id: string; name: string; normalizedName: string;
 export type DailySettingsSection = 'sites' | 'trade-tasks' | 'trades' | 'tasks' | 'vendors' | 'locations' | 'materials' | 'templates' | 'backup';
 export interface SpecialTemplate { id: string; text: string; normalizedName: string; createdAt: string; updatedAt: string; }
 const TEMPLATE_KEY = 'daily_special_templates_v1';
-const request = <T>(value: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => { value.onsuccess = () => resolve(value.result); value.onerror = () => reject(value.error); });
-const txDone = (tx: IDBTransaction): Promise<void> => new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
-export const normalizeName = (value: string): string => value.trim().replace(/　/g, ' ').replace(/\s+/g, ' ').toLocaleLowerCase('en-US');
-export const cleanName = (value: string): string => value.trim().replace(/　/g, ' ').replace(/\s+/g, ' ');
+export { normalizeName, cleanName };
 const now = () => new Date().toISOString();
 
 export interface MaterialType { id: string; name: string; normalizedName: string; sortOrder: number; usageCount: number; finalizedUsageCount: number; lastUsedAt: string | null; recentUnit: string; recentSupplierName: string; createdAt: string; updatedAt: string; status: MemoryStatus; }
 export type MaterialMemoryField = 'itemName' | 'specification' | 'unit' | 'supplier';
 export interface MaterialMemoryItem { id: string; materialTypeId: string; fieldType: MaterialMemoryField; value: string; normalizedValue: string; usageCount: number; finalizedUsageCount: number; lastUsedAt: string; createdAt: string; updatedAt: string; status: MemoryStatus; }
 export interface DailyMemoryCommit { id: string; fingerprint: string; snapshotId: string; outputText: string; committedAt: string; }
-export interface FinalizeResult { snapshot: FinalizedDailyReport; retainedDraft: DailyReportV3; outputText: string; created: boolean; }
+export interface FinalizeResult { snapshot: FinalizedDailyReport; outputText: string; created: boolean; }
 export type MemoryKind = 'sites' | 'trades' | 'vendors' | 'tasks' | 'locations' | 'material-types' | 'material-items';
 export type MemoryCandidateKey = `${MemoryKind}:${string}`;
 export const memoryCandidateKey = (kind: MemoryKind, id: string): MemoryCandidateKey => `${kind}:${id}`;
@@ -65,7 +62,7 @@ function latestLocalDraftPartition(partitions: DraftPartition[], reportDate?: st
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 }
 export async function loadDailyDraft(): Promise<DailyReportV3 | undefined> {
-  const scope = await loadActiveSharedScope().catch(() => null);
+  const scope = await loadActiveSharedScope();
   const database = await db();
   try {
     const tx = database.transaction(['draft_partitions', 'live_report_draft']);
@@ -75,11 +72,12 @@ export async function loadDailyDraft(): Promise<DailyReportV3 | undefined> {
       : latestLocalDraftPartition(partitions);
     if (matching) return normalizeDraft(structuredClone(matching.report));
     if (scope) return undefined;
-    return normalizeDraft(await request(tx.objectStore('live_report_draft').get('current')) as DailyReportV3 | undefined);
+    const legacy = await request(tx.objectStore('live_report_draft').get('current')) as DailyReportV3 | undefined;
+    return legacy?.shared ? undefined : normalizeDraft(legacy);
   } finally { database.close(); }
 }
 export async function loadDailyDraftForDate(reportDate: string): Promise<DailyReportV3 | undefined> {
-  const scope = await loadActiveSharedScope().catch(() => null); const database = await db();
+  const scope = await loadActiveSharedScope(); const database = await db();
   try {
     const partitions = await request(database.transaction('draft_partitions').objectStore('draft_partitions').getAll()) as DraftPartition[];
     const row = scope ? partitions.find((item) => item.userId === scope.userId && item.siteId === scope.siteId && item.reportDate === reportDate) : latestLocalDraftPartition(partitions, reportDate);
@@ -103,17 +101,15 @@ export async function loadPreviousDailyDraft(reportDate: string): Promise<DailyR
   } finally { database.close(); }
 }
 export async function saveDailyDraft(report: DailyReportV3, baseline?: DailyReportV3): Promise<DailyReportV3> {
-  // Shared context lookup must never prevent the local-first save path.
   const scope = await loadActiveSharedScope();
   if (report.shared && (!scope || report.shared.userId !== scope.userId || report.shared.siteId !== scope.siteId)) throw new Error('工地已切換，已停止舊工地寫入。');
   if (scope && (!report.shared || report.shared.userId !== scope.userId || report.shared.siteId !== scope.siteId || report.shared.reportDate !== report.date)) {
     report.shared = { userId: scope.userId, siteId: scope.siteId, cloudId: crypto.randomUUID(), reportDate: report.date, revision: 0 };
   }
   if (!scope) delete report.shared;
-  const database = await db();
-  try {
-    const stores = scope ? ['live_report_draft', 'draft_partitions', 'sync_outbox'] : ['live_report_draft', 'draft_partitions'];
-    const tx = database.transaction([...stores, 'sync_recovery_backups'], 'readwrite');
+  const stores = ['live_report_draft', 'draft_partitions', 'sync_recovery_backups'];
+  if (scope) stores.push('sync_outbox');
+  const result = await withTransaction(stores, async (tx) => {
     const partitionIdValue = partitionId(scope?.userId ?? null, scope?.siteId ?? null, report.date);
     const partitionBefore = scope
       ? await request(tx.objectStore('draft_partitions').get(partitionIdValue)) as DraftPartition | undefined
@@ -130,15 +126,13 @@ export async function saveDailyDraft(report: DailyReportV3, baseline?: DailyRepo
           conflict: { localPayload: structuredClone(report), changes: error.changes },
           remotePayload: structuredClone(partitionBefore.report), createdAt: now(),
         });
-        await txDone(tx);
-        throw error;
+        return error;
       }
     }
     if (scope) report.shared ??= shared;
     report.tradeSections.forEach((trade) => trade.workItems.forEach((work) => { work.buildingRaw = normalizeBuilding(work.buildingRaw ?? ''); }));
     refreshCompleteness(report);
     if (partitionBefore?.reportDate === report.date && dailyDraftContent(partitionBefore.report) === dailyDraftContent(report)) {
-      await txDone(tx);
       return { ...structuredClone(partitionBefore.report), activeTab: report.activeTab };
     }
     tx.objectStore('live_report_draft').put(report);
@@ -153,26 +147,49 @@ export async function saveDailyDraft(report: DailyReportV3, baseline?: DailyRepo
       const changes = buildFieldMutations('daily', partitionBefore?.report as unknown as Record<string, unknown> | undefined, payload as unknown as Record<string, unknown>);
       if (changes.length) queue.put(buildSyncOperation({ ...scope, entity: 'daily-patch', entityId: report.shared.cloudId, baseRevision: report.shared.revision, payload: { reportDate: report.date, changes } }));
     }
-    await txDone(tx);
     return report;
-  } finally { database.close(); }
-}
-
-/** A normal contact save changes only the live draft; learning is recorded separately by valid application events. */
-export async function saveContactEntry(report: DailyReportV3, contact: ContactItem): Promise<{ report: DailyReportV3; contact: ContactItem }> {
-  const database = await db();
-  try {
-    const tx = database.transaction('live_report_draft', 'readwrite');
-    const stamp = now();
-    const items = contact.items.map((item, index) => ({ ...item, content: cleanName(item.content), sortOrder: index, updatedAt: stamp, createdAt: item.createdAt || stamp }));
-    const saved: ContactItem = { ...contact, id: contact.id || crypto.randomUUID(), tradeNameSnapshot: cleanName(contact.tradeNameSnapshot), vendorNameSnapshot: cleanName(contact.vendorNameSnapshot), items, updatedAt: stamp, createdAt: contact.createdAt || stamp };
-    const next = structuredClone(report); const index = next.contacts.findIndex((item) => item.id === saved.id); if (index >= 0) next.contacts[index] = saved; else { saved.sortOrder = next.contacts.length; next.contacts.push(saved); } next.contacts.forEach((item, itemIndex) => item.sortOrder = itemIndex); next.updatedAt = stamp;
-    tx.objectStore('live_report_draft').put(next); await txDone(tx); return { report: next, contact: saved };
-  } finally { database.close(); }
+  });
+  if (result instanceof DailyEditConflict) throw result;
+  return result;
 }
 
 export async function listMaterialTypes(status: MemoryStatus | 'all' = 'confirmed'): Promise<MaterialType[]> { const database = await db(); try { return (await request(database.transaction('material_types').objectStore('material_types').getAll()) as MaterialType[]).filter((row) => status === 'all' || (row.status ?? 'confirmed') === status).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)); } finally { database.close(); } }
-export async function createMaterialType(value: string): Promise<void> { const database = await db(); try { const tx = database.transaction('material_types', 'readwrite'); const store = tx.objectStore('material_types'); const types = await request(store.getAll()) as MaterialType[]; const name = materialTypeName(value); const error = materialTypeError(name, types); if (error) throw new Error(error); const stamp = now(); store.put({ id: crypto.randomUUID(), name, normalizedName: normalizeName(name), sortOrder: types.length, usageCount: 0, finalizedUsageCount: 0, lastUsedAt: null, recentUnit: '', recentSupplierName: '', createdAt: stamp, updatedAt: stamp, status: 'confirmed' } satisfies MaterialType); await txDone(tx); } finally { database.close(); } }
+// Resolve a whole legacy draft under one write lock. Another tab may be starting too.
+function storeMaterialTypes(values: string[], duplicates: 'reuse' | 'reject') {
+  return withTransaction(['material_types'], async (tx) => {
+    const store = tx.objectStore('material_types');
+    const types = await request(store.getAll()) as MaterialType[];
+    const ids = new Map(types.map((type) => [type.normalizedName, type.id]));
+    const stamp = now();
+    for (const value of values) {
+      const name = cleanName(value);
+      const normalizedName = normalizeName(name);
+      if (duplicates === 'reuse' && ids.has(normalizedName)) continue;
+      const error = materialTypeError(name, types);
+      if (error) throw new Error(error);
+      const id = crypto.randomUUID();
+      store.put({
+        id, name, normalizedName, sortOrder: ids.size, usageCount: 0, finalizedUsageCount: 0,
+        lastUsedAt: null, recentUnit: '', recentSupplierName: '', createdAt: stamp, updatedAt: stamp, status: 'confirmed',
+      } satisfies MaterialType);
+      ids.set(normalizedName, id);
+    }
+    return ids;
+  });
+}
+
+export async function createMaterialType(value: string): Promise<void> {
+  await storeMaterialTypes([value], 'reject');
+}
+
+export async function linkLegacyMaterialTypes(entries: MaterialEntry[]): Promise<boolean> {
+  const missing = entries.filter((entry) => !entry.materialTypeId && entry.materialTypeSnapshot.trim());
+  if (!missing.length) return false;
+  const ids = await storeMaterialTypes(missing.map((entry) => entry.materialTypeSnapshot), 'reuse');
+  for (const entry of missing) entry.materialTypeId = ids.get(normalizeName(entry.materialTypeSnapshot))!;
+  return true;
+}
+
 /** Settings additions are manual master data, not effective-use learning events. */
 export async function createMaterialMemoryItem(materialTypeId: string, fieldType: MaterialMemoryField, value: string): Promise<void> {
   const scope = await loadActiveSharedScope();
@@ -207,38 +224,120 @@ export async function createMaterialMemoryItem(materialTypeId: string, fieldType
 export async function listMaterialMemory(status: MemoryStatus | 'all' = 'confirmed'): Promise<MaterialMemoryItem[]> { const database = await db(); try { return (await request(database.transaction('material_memory_items').objectStore('material_memory_items').getAll()) as MaterialMemoryItem[]).filter((row) => status === 'all' || (row.status ?? 'confirmed') === status); } finally { database.close(); } }
 export async function listMemoryCandidates(): Promise<MemoryCandidate[]> { const [sites, allTrades, vendors, tasks, locations, allTypes, items] = await Promise.all([listMemories('sites', undefined, 'candidate'), listMemories('trades', undefined, 'all'), listMemories('vendors', undefined, 'candidate'), listMemories('tasks', undefined, 'candidate'), listMemories('locations', undefined, 'candidate'), listMaterialTypes('all'), listMaterialMemory('candidate')]); const trades = allTrades.filter((row) => row.status === 'candidate'); const types = allTypes.filter((row) => row.status === 'candidate'); const tradeById = new Map(allTrades.map((row) => [row.id, row])); const typeById = new Map(allTypes.map((row) => [row.id, row])); const named = (kind: Extract<MemoryKind, 'sites' | 'trades' | 'vendors' | 'tasks' | 'locations'>, values: NamedMemory[]) => values.map((row) => { const parent = row.tradeTypeId ? tradeById.get(row.tradeTypeId) : undefined; return { key: memoryCandidateKey(kind, row.id), kind, id: row.id, name: row.name, parentName: parent?.name, parentKey: parent?.status === 'candidate' ? memoryCandidateKey('trades', parent.id) : undefined, usageCount: row.usageCount, finalizedUsageCount: row.finalizedUsageCount ?? 0, lastUsedAt: row.lastUsedAt }; }); return [...named('sites', sites), ...named('trades', trades), ...named('vendors', vendors), ...named('tasks', tasks), ...named('locations', locations), ...types.map((row) => ({ key: memoryCandidateKey('material-types', row.id), kind: 'material-types' as const, id: row.id, name: row.name, usageCount: row.usageCount, finalizedUsageCount: row.finalizedUsageCount ?? 0, lastUsedAt: row.lastUsedAt })), ...items.map((row) => { const parent = typeById.get(row.materialTypeId); return { key: memoryCandidateKey('material-items', row.id), kind: 'material-items' as const, id: row.id, name: row.value, parentName: parent?.name, parentKey: parent?.status === 'candidate' ? memoryCandidateKey('material-types', parent.id) : undefined, fieldType: row.fieldType, usageCount: row.usageCount, finalizedUsageCount: row.finalizedUsageCount ?? 0, lastUsedAt: row.lastUsedAt }; })]; }
 export async function confirmMemoryCandidates(keys: MemoryCandidateKey[]): Promise<void> { const database = await db(); try { const stores = ['sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'location_memories', 'material_types', 'material_memory_items']; const tx = database.transaction(stores, 'readwrite'); const lookup: Record<MemoryKind, string> = { sites: 'sites', trades: 'trade_types', vendors: 'trade_vendors', tasks: 'trade_tasks', locations: 'location_memories', 'material-types': 'material_types', 'material-items': 'material_memory_items' }; for (const key of keys) { const separator = key.indexOf(':'); const kind = key.slice(0, separator) as MemoryKind; const id = key.slice(separator + 1); const store = lookup[kind]; if (!store || !id) continue; const row = await request(tx.objectStore(store).get(id)) as Record<string, unknown> | undefined; if (row) tx.objectStore(store).put({ ...row, status: 'confirmed', manuallyConfirmed: true, updatedAt: now() }); } await txDone(tx); } finally { database.close(); } }
-const materialTypeName = (value: string) => cleanName(value);
 const materialTypeError = (name: string, rows: MaterialType[], exceptId?: string): string | null => { if (!name) return '請填寫材料類型。'; return rows.some((row) => row.id !== exceptId && row.normalizedName === normalizeName(name)) ? '此材料類型已存在，請使用其他名稱。' : null; };
-/** A normal material save changes only the live draft; free text remains a snapshot; application events handle learning. */
-export async function saveMaterialEntry(report: DailyReportV3, entry: MaterialEntry): Promise<{ report: DailyReportV3 }> {
-  const database = await db();
-  try {
-    const tx = database.transaction('live_report_draft', 'readwrite');
-    const stamp = now();
-    const connectedTradeSectionId = entry.entryType === 'independent' && report.tradeSections.some((trade) => trade.id === entry.connectedTradeSectionId) ? entry.connectedTradeSectionId : null;
-    const normalizedEntry: MaterialEntry = { ...entry, id: entry.id || crypto.randomUUID(), entryType: entry.entryType ?? 'normal', connectedTradeSectionId, materialTypeSnapshot: cleanName(entry.materialTypeSnapshot), itemName: cleanName(entry.itemName), supplierNameSnapshot: cleanName(entry.supplierNameSnapshot), quantity: entry.quantity.trim(), unit: cleanName(entry.unit), specification: cleanName(entry.specification), note: entry.note.trim(), updatedAt: stamp, createdAt: entry.createdAt || stamp };
-    const next: DailyReportV3 = structuredClone(report); const index = next.standaloneMaterialEntries.findIndex((row) => row.id === normalizedEntry.id); if (index >= 0) next.standaloneMaterialEntries[index] = normalizedEntry; else { normalizedEntry.sortOrder = next.standaloneMaterialEntries.length; next.standaloneMaterialEntries.push(normalizedEntry); } next.updatedAt = stamp; tx.objectStore('live_report_draft').put(next);
-    await txDone(tx); return { report: next };
-  } finally { database.close(); }
+const materialFieldLabel = { itemName: '品名', specification: '規格', unit: '單位', supplier: '供應商' };
+const materialField = { itemName: 'itemName', specification: 'specification', unit: 'unit', supplier: 'supplierNameSnapshot' } as const;
+
+async function editMaterialMaster(report: DailyReportV3, edit: (tx: IDBTransaction) => Promise<(draft: DailyReportV3) => void>) {
+  const scope = await loadActiveSharedScope();
+  if (report.shared && (scope?.userId !== report.shared.userId || scope.siteId !== report.shared.siteId)) throw new Error('工地已切換，已停止舊工地寫入。');
+  const stores = ['material_types', 'material_memory_items', 'live_report_draft', 'draft_partitions', 'sync_outbox'];
+  return withTransaction(stores, async (tx) => {
+    const mutate = await edit(tx);
+    return (await mutateActiveDraft(tx, scope, mutate, report)) ?? report;
+  });
 }
-export async function renameMaterialType(report: DailyReportV3, id: string, value: string): Promise<DailyReportV3> { const database = await db(); try { const tx = database.transaction(['live_report_draft', 'material_types', 'material_memory_items'], 'readwrite'); const store = tx.objectStore('material_types'); const types = await request(store.getAll()) as MaterialType[]; const current = types.find((row) => row.id === id); if (!current) throw new Error('找不到材料類型。'); const name = materialTypeName(value); const error = materialTypeError(name, types, id); if (error) throw new Error(error); const stamp = now(); const updated = { ...current, name, normalizedName: normalizeName(name), updatedAt: stamp }; store.put(updated); const next: DailyReportV3 = structuredClone(report); next.standaloneMaterialEntries.forEach((entry) => { if (entry.materialTypeId === id) { entry.materialTypeSnapshot = name; entry.updatedAt = stamp; } }); next.updatedAt = stamp; tx.objectStore('live_report_draft').put(next); await txDone(tx); return next; } finally { database.close(); } }
-export async function deleteMaterialType(report: DailyReportV3, id: string): Promise<DailyReportV3> { const database = await db(); try { const tx = database.transaction(['live_report_draft', 'material_types', 'material_memory_items'], 'readwrite'); const type = await request(tx.objectStore('material_types').get(id)) as MaterialType | undefined; const next: DailyReportV3 = structuredClone(report); next.standaloneMaterialEntries = next.standaloneMaterialEntries.filter((entry) => entry.materialTypeId !== id && (!type || normalizeName(entry.materialTypeSnapshot) !== type.normalizedName)); next.standaloneMaterialEntries.forEach((entry, index) => entry.sortOrder = index); next.updatedAt = now(); tx.objectStore('material_types').delete(id); const memoryStore = tx.objectStore('material_memory_items'); const memories = await request(memoryStore.getAll()) as MaterialMemoryItem[]; memories.filter((row) => row.materialTypeId === id).forEach((row) => memoryStore.delete(row.id)); tx.objectStore('live_report_draft').put(next); await txDone(tx); return next; } finally { database.close(); } }
-const materialFieldLabel: Record<MaterialMemoryField, string> = { itemName: '品名', specification: '規格', unit: '單位', supplier: '供應商' };
-/** Updates one remembered material value in place (same id), rewriting only the live draft; finalized snapshots are untouched. */
-export async function updateMaterialMemoryItem(report: DailyReportV3, id: string, value: string): Promise<DailyReportV3> { const database = await db(); try { const tx = database.transaction(['live_report_draft', 'material_types', 'material_memory_items'], 'readwrite'); const memoryStore = tx.objectStore('material_memory_items'); const memories = await request(memoryStore.getAll()) as MaterialMemoryItem[]; const memory = memories.find((row) => row.id === id); if (!memory) throw new Error('找不到記住的值。'); const cleaned = cleanName(value); if (!cleaned) throw new Error('請輸入名稱。'); if (cleaned.length > 50) throw new Error('名稱不可超過 50 字。'); const normalizedValue = normalizeName(cleaned); const label = materialFieldLabel[memory.fieldType]; if (memories.some((row) => row.id !== id && row.materialTypeId === memory.materialTypeId && row.fieldType === memory.fieldType && row.normalizedValue === normalizedValue)) throw new Error(`此材料類型已有相同的${label}。`); const typeStore = tx.objectStore('material_types'); const type = await request(typeStore.get(memory.materialTypeId)) as MaterialType | undefined; const stamp = now(); memoryStore.put({ ...memory, value: cleaned, normalizedValue, updatedAt: stamp }); if (type) { const recent = memory.fieldType === 'unit' ? 'recentUnit' : memory.fieldType === 'supplier' ? 'recentSupplierName' : null; if (recent && normalizeName(type[recent] ?? '') === memory.normalizedValue) typeStore.put({ ...type, [recent]: cleaned, updatedAt: stamp }); } const field: Record<MaterialMemoryField, keyof MaterialEntry> = { itemName: 'itemName', specification: 'specification', unit: 'unit', supplier: 'supplierNameSnapshot' }; const key = field[memory.fieldType]; const next: DailyReportV3 = structuredClone(report); next.standaloneMaterialEntries.forEach((entry) => { const sameType = entry.materialTypeId === memory.materialTypeId || Boolean(type && normalizeName(entry.materialTypeSnapshot) === type.normalizedName); if (sameType && normalizeName(String(entry[key] ?? '')) === memory.normalizedValue) { (entry as unknown as Record<string, string>)[key] = cleaned; entry.updatedAt = stamp; } }); next.updatedAt = stamp; tx.objectStore('live_report_draft').put(next); await txDone(tx); return next; } finally { database.close(); } }
-export async function rejectMaterialMemoryItem(report: DailyReportV3, id: string): Promise<DailyReportV3> { const database = await db(); try { const tx = database.transaction(['live_report_draft', 'material_types', 'material_memory_items'], 'readwrite'); const memory = await request(tx.objectStore('material_memory_items').get(id)) as MaterialMemoryItem | undefined; if (!memory) return report; const type = await request(tx.objectStore('material_types').get(memory.materialTypeId)) as MaterialType | undefined; const field: Record<MaterialMemoryField, keyof MaterialEntry> = { itemName: 'itemName', specification: 'specification', unit: 'unit', supplier: 'supplierNameSnapshot' }; const key = field[memory.fieldType]; const next = structuredClone(report); next.standaloneMaterialEntries.forEach((entry) => { const sameType = entry.materialTypeId === memory.materialTypeId || Boolean(type && normalizeName(entry.materialTypeSnapshot) === type.normalizedName); if (sameType && normalizeName(String(entry[key] ?? '')) === memory.normalizedValue) (entry as unknown as Record<string, string>)[key] = ''; }); next.updatedAt = now(); tx.objectStore('material_memory_items').delete(id); tx.objectStore('live_report_draft').put(next); await txDone(tx); return next; } finally { database.close(); } }
+
+export function renameMaterialType(report: DailyReportV3, id: string, value: string) {
+  return editMaterialMaster(report, async (tx) => {
+    const store = tx.objectStore('material_types');
+    const types = await request(store.getAll()) as MaterialType[];
+    const current = types.find((row) => row.id === id);
+    if (!current) throw new Error('找不到材料類型。');
+    const name = cleanName(value);
+    const error = materialTypeError(name, types, id);
+    if (error) throw new Error(error);
+    const updatedAt = now();
+    store.put({ ...current, name, normalizedName: normalizeName(name), updatedAt });
+    return (draft) => {
+      for (const entry of draft.standaloneMaterialEntries) {
+        if (entry.materialTypeId === id) Object.assign(entry, { materialTypeSnapshot: name, updatedAt });
+      }
+    };
+  });
+}
+
+export function deleteMaterialType(report: DailyReportV3, id: string) {
+  return editMaterialMaster(report, async (tx) => {
+    const types = tx.objectStore('material_types');
+    const type = await request(types.get(id)) as MaterialType | undefined;
+    types.delete(id);
+    const items = tx.objectStore('material_memory_items');
+    for (const row of await request(items.getAll()) as MaterialMemoryItem[]) {
+      if (row.materialTypeId === id) items.delete(row.id);
+    }
+    return (draft) => {
+      draft.standaloneMaterialEntries = draft.standaloneMaterialEntries.filter((entry) =>
+        entry.materialTypeId !== id && (entry.materialTypeId || !type || normalizeName(entry.materialTypeSnapshot) !== type.normalizedName));
+      draft.standaloneMaterialEntries.forEach((entry, index) => entry.sortOrder = index);
+    };
+  });
+}
+
+export function rejectMaterialMemoryItem(report: DailyReportV3, id: string) {
+  return updateMaterialMemoryItem(report, id, null);
+}
+
+export function updateMaterialMemoryItem(report: DailyReportV3, id: string, value: string | null) {
+  return editMaterialMaster(report, async (tx) => {
+    const store = tx.objectStore('material_memory_items');
+    const memories = await request(store.getAll()) as MaterialMemoryItem[];
+    const memory = memories.find((row) => row.id === id);
+    if (!memory) {
+      if (value === null) return () => {};
+      throw new Error('找不到記住的值。');
+    }
+    const types = tx.objectStore('material_types');
+    const type = await request(types.get(memory.materialTypeId)) as MaterialType | undefined;
+    const updatedAt = now();
+    const cleaned = cleanName(value ?? '');
+    if (value === null) store.delete(id);
+    else {
+      if (!cleaned) throw new Error('請輸入名稱。');
+      if (cleaned.length > 50) throw new Error('名稱不可超過 50 字。');
+      const normalizedValue = normalizeName(cleaned);
+      const label = materialFieldLabel[memory.fieldType];
+      if (memories.some((row) => row.id !== id && row.materialTypeId === memory.materialTypeId
+        && row.fieldType === memory.fieldType && row.normalizedValue === normalizedValue)) throw new Error(`此材料類型已有相同的${label}。`);
+      store.put({ ...memory, value: cleaned, normalizedValue, updatedAt });
+    }
+    const recent = memory.fieldType === 'unit' ? 'recentUnit' : memory.fieldType === 'supplier' ? 'recentSupplierName' : null;
+    if (type && recent && normalizeName(type[recent] ?? '') === memory.normalizedValue) {
+      types.put({ ...type, [recent]: cleaned, updatedAt });
+    }
+    const key = materialField[memory.fieldType];
+    return (draft) => {
+      for (const entry of draft.standaloneMaterialEntries) {
+        const sameType = entry.materialTypeId ? entry.materialTypeId === memory.materialTypeId
+          : type && normalizeName(entry.materialTypeSnapshot) === type.normalizedName;
+        if (sameType && normalizeName(entry[key] ?? '') === memory.normalizedValue) {
+          entry[key] = cleaned;
+          entry.updatedAt = updatedAt;
+        }
+      }
+    };
+  });
+}
 export async function reorderMaterialTypes(ids: string[]): Promise<void> { const database = await db(); try { const tx = database.transaction('material_types', 'readwrite'); const store = tx.objectStore('material_types'); const rows = await request(store.getAll()) as MaterialType[]; ids.forEach((id, index) => { const row = rows.find((item) => item.id === id); if (row) store.put({ ...row, sortOrder: index, updatedAt: now() }); }); await txDone(tx); } finally { database.close(); } }
 export async function listMemories(kind: 'sites' | 'trades' | 'vendors' | 'tasks' | 'locations', tradeTypeId?: string, status: MemoryStatus | 'all' = 'confirmed'): Promise<NamedMemory[]> { const store = ({ sites: 'sites', trades: 'trade_types', vendors: 'trade_vendors', tasks: 'trade_tasks', locations: 'location_memories' } as const)[kind]; const database = await db(); try { const rows = await request(database.transaction(store).objectStore(store).getAll()) as NamedMemory[]; return rows.filter((row) => (!tradeTypeId || row.tradeTypeId === tradeTypeId) && (status === 'all' || (row.status ?? 'confirmed') === status)).sort((a, b) => a.normalizedName.localeCompare(b.normalizedName)); } finally { database.close(); } }
 export async function listTemplates(): Promise<SpecialTemplate[]> { const database = await db(); try { const value = await request(database.transaction('app_settings').objectStore('app_settings').get(TEMPLATE_KEY)) as { id: string; templates?: SpecialTemplate[] } | undefined; return (value?.templates ?? []).sort((a, b) => a.normalizedName.localeCompare(b.normalizedName)); } finally { database.close(); } }
 export function validateText(value: string, max: number, template = false): string | null { const cleaned = cleanName(value); if (!cleaned) return template ? '請輸入特殊事項模板。' : '請輸入名稱。'; if (cleaned.length > max) return template ? '特殊事項模板最多只能輸入 500 個字。' : '名稱最多只能輸入 50 個字。'; return null; }
-async function mutateActiveDraft(tx: IDBTransaction, scope: SharedScope | null, mutate: (draft: DailyReportV3) => void): Promise<DailyReportV3 | undefined> {
+async function mutateActiveDraft(tx: IDBTransaction, scope: SharedScope | null, mutate: (draft: DailyReportV3) => void, active?: DailyReportV3): Promise<DailyReportV3 | undefined> {
   const partitions = await request(tx.objectStore('draft_partitions').getAll()) as DraftPartition[];
   const liveDraft = !scope ? await request(tx.objectStore('live_report_draft').get('current')) as DailyReportV3 | undefined : undefined;
   const localDraft = liveDraft?.shared ? undefined : liveDraft;
-  const partition = scope ? partitions.filter(row => row.userId === scope.userId && row.siteId === scope.siteId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] : latestLocalDraftPartition(partitions, localDraft?.date);
-  const draft = normalizeDraft(partition ? structuredClone(partition.report) : localDraft);
+  const partition = scope
+    ? partitions.filter(row => row.userId === scope.userId && row.siteId === scope.siteId && (!active || row.reportDate === active.date))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+    : latestLocalDraftPartition(partitions, active?.date ?? localDraft?.date);
+  const draft = normalizeDraft(structuredClone(partition?.report ?? active ?? localDraft));
   if (!draft) return;
-  const before = structuredClone(draft); mutate(draft); refreshCompleteness(draft); draft.updatedAt = now();
+  const before = structuredClone(draft);
+  mutate(draft);
+  refreshCompleteness(draft);
+  if (active && dailyDraftContent(before) === dailyDraftContent(draft)) return draft;
+  if (active && scope && !draft.shared) throw new Error('請先儲存目前共用草稿。');
+  draft.updatedAt = now();
   tx.objectStore('live_report_draft').put(draft);
   // Legacy 'local' rows stay untouched; edits are stored in the dated partition.
   const id = partition && partition.id !== 'local' ? partition.id : partitionId(scope?.userId ?? null, scope?.siteId ?? null, draft.date);
@@ -263,22 +362,6 @@ export async function saveLocationMemory(name: string, startFloorRaw: string, en
   if (start === null || end === null) throw new Error('樓層格式不正確，請輸入數字、B格式，或 RF／PH／MF／R1～R9。');
   const a = comparableFloor(start || null); const b = comparableFloor(end || null); if (a !== null && b !== null && a > b) [start, end] = [end, start];
   await saveMemory('locations', name, undefined, editingId, { buildingRaw: normalizeBuilding(buildingRaw), startFloorRaw: start, endFloorRaw: end });
-}
-/** Selects a confirmed site when available; free daily input remains a draft snapshot. */
-export async function selectSiteMemory(report: DailyReportV3, value: string): Promise<{ report: DailyReportV3; site: NamedMemory }> {
-  const error = validateText(value, 50); if (error) throw new Error(error);
-  const database = await db();
-  try {
-    const tx = database.transaction(['sites', 'live_report_draft'], 'readwrite');
-    const store = tx.objectStore('sites'); const records = await request(store.getAll()) as NamedMemory[];
-    const normalizedName = normalizeName(value); const stamp = now(); const current = records.find((row) => row.normalizedName === normalizedName && (row.status ?? 'confirmed') === 'confirmed');
-    const site: NamedMemory = current
-      ? current
-      : { id: '', name: cleanName(value), normalizedName, usageCount: 0, finalizedUsageCount: 0, lastUsedAt: null, createdAt: stamp, updatedAt: stamp, status: 'candidate' };
-    const next = structuredClone(report); next.siteId = site.id || null; next.siteNameSnapshot = site.name; next.updatedAt = stamp;
-    tx.objectStore('live_report_draft').put(next);
-    await txDone(tx); return { report: next, site };
-  } finally { database.close(); }
 }
 function syncRename(draft: DailyReportV3, kind: string, id: string, name: string): void { if (kind === 'sites' && draft.siteId === id) draft.siteNameSnapshot = name; draft.tradeSections.forEach((trade) => { if (kind === 'trades' && trade.tradeTypeId === id) trade.tradeNameSnapshot = name; if (kind === 'vendors' && trade.vendorId === id) trade.vendorNameSnapshot = name; trade.workItems.forEach((work) => { if (kind === 'tasks' && work.taskId === id) work.taskTextSnapshot = name; if (kind === 'locations' && work.locationId === id) work.locationTextSnapshot = name; }); }); }
 export async function confirmMemory(kind: 'sites' | 'trades' | 'vendors' | 'tasks' | 'locations', id: string): Promise<void> { const store = ({ sites: 'sites', trades: 'trade_types', vendors: 'trade_vendors', tasks: 'trade_tasks', locations: 'location_memories' } as const)[kind]; const database = await db(); try { const tx = database.transaction(store, 'readwrite'); const row = await request(tx.objectStore(store).get(id)) as NamedMemory | undefined; if (!row) return; tx.objectStore(store).put({ ...row, status: 'confirmed', manuallyConfirmed: true, updatedAt: now() }); await txDone(tx); } finally { database.close(); } }
@@ -382,54 +465,54 @@ export function recentConfirmedVendor(rows: NamedMemory[], tradeTypeId: string):
   )[0];
 }
 
-function incrementNamed(rows: NamedMemory[], store: IDBObjectStore, value: string, stamp: string, tradeTypeId?: string): NamedMemory | undefined {
-  const name = cleanName(value); if (!name) return undefined;
-  const normalizedName = normalizeName(name);
-  const current = rows.find((row) => row.normalizedName === normalizedName && (tradeTypeId === undefined || row.tradeTypeId === tradeTypeId));
-  const finalizedUsageCount = current?.finalizedUsageCount ?? 0;
-  const row: NamedMemory = current
-    ? { ...current, name, usageCount: (current.usageCount ?? 0), finalizedUsageCount, lastUsedAt: stamp, updatedAt: stamp, status: (current?.usageCount ?? 0) >= 4 ? 'confirmed' : (current.status ?? 'confirmed') }
-    : { id: crypto.randomUUID(), name, normalizedName, usageCount: 0, finalizedUsageCount: 0, lastUsedAt: stamp, createdAt: stamp, updatedAt: stamp, status: 'candidate', manuallyCreated: false, manuallyConfirmed: false, firstUsedAt: stamp, ...(tradeTypeId ? { tradeTypeId } : {}) };
-  store.put(row); if (!current) rows.push(row); else rows.splice(rows.indexOf(current), 1, row);
-  return row;
+// Site suggestions and the most recent material defaults are finalization preferences.
+// Trade, vendor, task and material learning belongs exclusively to recordMemoryApplications.
+async function rememberFinalizedDefaults(tx: IDBTransaction, report: DailyReportV3, stamp: string): Promise<void> {
+  const sites = tx.objectStore('sites');
+  const name = cleanName(report.siteNameSnapshot);
+  if (name) {
+    const normalizedName = normalizeName(name);
+    const current = (await request(sites.getAll()) as NamedMemory[]).find((row) => row.normalizedName === normalizedName);
+    sites.put(current ? { ...current, lastUsedAt: stamp, updatedAt: stamp } : {
+      id: crypto.randomUUID(), name, normalizedName, usageCount: 0, finalizedUsageCount: 0,
+      lastUsedAt: stamp, createdAt: stamp, updatedAt: stamp, status: 'candidate',
+      manuallyCreated: false, manuallyConfirmed: false, firstUsedAt: stamp,
+    } satisfies NamedMemory);
+  }
+  if (!report.standaloneMaterialEntries.length) return;
+  const store = tx.objectStore('material_types');
+  const types = await request(store.getAll()) as MaterialType[];
+  const seen = new Set<string>();
+  for (const entry of report.standaloneMaterialEntries) {
+    const name = cleanName(entry.materialTypeSnapshot);
+    const normalizedName = normalizeName(name);
+    if (!name || seen.has(normalizedName)) continue;
+    const type = types.find((row) => row.normalizedName === normalizedName);
+    store.put({
+      ...(type ?? { id: crypto.randomUUID(), name, normalizedName, sortOrder: types.length + seen.size,
+        usageCount: 0, finalizedUsageCount: 0, createdAt: stamp, status: 'candidate' }),
+      recentUnit: entry.unit || type?.recentUnit || '', recentSupplierName: entry.supplierNameSnapshot || type?.recentSupplierName || '',
+      updatedAt: stamp, lastUsedAt: stamp,
+    } satisfies MaterialType);
+    seen.add(normalizedName);
+  }
 }
-
-function incrementMaterialType(rows: MaterialType[], store: IDBObjectStore, value: string, stamp: string): MaterialType | undefined {
-  const name = cleanName(value); if (!name) return undefined;
-  const current = rows.find((row) => row.normalizedName === normalizeName(name)); const finalizedUsageCount = (current?.finalizedUsageCount ?? 0);
-  const row: MaterialType = current
-    ? { ...current, name, usageCount: (current.usageCount ?? 0), finalizedUsageCount, lastUsedAt: stamp, updatedAt: stamp, status: (current?.usageCount ?? 0) >= 4 ? 'confirmed' : (current.status ?? 'confirmed') }
-    : { id: crypto.randomUUID(), name, normalizedName: normalizeName(name), sortOrder: rows.length, usageCount: 0, finalizedUsageCount: 0, lastUsedAt: stamp, recentUnit: '', recentSupplierName: '', createdAt: stamp, updatedAt: stamp, status: 'candidate' };
-  store.put(row); if (!current) rows.push(row); else rows.splice(rows.indexOf(current), 1, row);
-  return row;
-}
-
-function incrementMaterialItem(rows: MaterialMemoryItem[], store: IDBObjectStore, materialTypeId: string, fieldType: MaterialMemoryField, value: string, stamp: string): void {
-  const cleaned = cleanName(value); if (!cleaned) return;
-  const normalizedValue = normalizeName(cleaned); const current = rows.find((row) => row.materialTypeId === materialTypeId && row.fieldType === fieldType && row.normalizedValue === normalizedValue); const finalizedUsageCount = (current?.finalizedUsageCount ?? 0);
-  const row: MaterialMemoryItem = current
-    ? { ...current, value: cleaned, usageCount: (current.usageCount ?? 0), finalizedUsageCount, lastUsedAt: stamp, updatedAt: stamp, status: (current?.usageCount ?? 0) >= 4 ? 'confirmed' : (current.status ?? 'confirmed') }
-    : { id: crypto.randomUUID(), materialTypeId, fieldType, value: cleaned, normalizedValue, usageCount: 0, finalizedUsageCount: 0, lastUsedAt: stamp, createdAt: stamp, updatedAt: stamp, status: 'candidate' };
-  store.put(row); if (!current) rows.push(row); else rows.splice(rows.indexOf(current), 1, row);
-}
-
-/** Builds the legacy finalization memory set, deduplicating each normalized value in one output. */
-function distinct<T>(values: T[], key: (value: T) => string): T[] { const seen = new Set<string>(); return values.filter((value) => { const valueKey = key(value); return Boolean(valueKey) && !seen.has(valueKey) && (seen.add(valueKey), true); }); }
 
 export async function finalizeDailyReport(report: DailyReportV3, outputText: string): Promise<FinalizeResult> {
+  // Capture the same version that produced outputText, before hashing yields to another edit.
+  report = structuredClone(report);
   const commitId = report.shared ? `${report.shared.userId}:${report.shared.siteId}:${report.date}` : `local:${report.date}`;
-  const fingerprint = await outputFingerprint(outputText); const database = await db();
-  try {
-    const stores = ['daily_reports', 'live_report_draft', 'daily_memory_commits', 'sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'location_memories', 'material_types', 'material_memory_items'];
-    const tx = database.transaction(stores, 'readwrite'); const stamp = now(); const retainedDraft = structuredClone(report);
+  const fingerprint = await outputFingerprint(outputText);
+  const stores = ['daily_reports', 'daily_memory_commits', 'sites', 'material_types'];
+  return withTransaction(stores, async (tx) => {
+    const stamp = now();
     const [current, snapshots] = await Promise.all([
       request(tx.objectStore('daily_memory_commits').get(commitId)) as Promise<DailyMemoryCommit | undefined>,
       request(tx.objectStore('daily_reports').getAll()) as Promise<FinalizedDailyReport[]>,
     ]);
     if (current?.fingerprint === fingerprint) {
       const snapshot = snapshots.find((snapshot) => snapshot.id === current.snapshotId);
-      await txDone(tx);
-      return { snapshot: snapshot ?? { ...structuredClone(report), id: current.snapshotId, outputText: current.outputText, templateVersion: DAILY_TEMPLATE_VERSION, finalizedAt: current.committedAt, updatedAt: current.committedAt }, retainedDraft: structuredClone(report), outputText: current.outputText, created: false };
+      return { snapshot: snapshot ?? { ...structuredClone(report), id: current.snapshotId, outputText: current.outputText, templateVersion: DAILY_TEMPLATE_VERSION, finalizedAt: current.committedAt, updatedAt: current.committedAt }, outputText: current.outputText, created: false };
     }
     // Identical outputText has the same fingerprint; compare directly to keep the IDB transaction active.
     const existing = snapshots.find((snapshot) => snapshot.date === report.date && !isFinalizedReportExpired(snapshot.finalizedAt)
@@ -437,31 +520,17 @@ export async function finalizeDailyReport(report: DailyReportV3, outputText: str
       && snapshot.outputText === outputText);
     if (existing) {
       tx.objectStore('daily_memory_commits').put({ id: commitId, fingerprint, snapshotId: existing.id, outputText, committedAt: existing.finalizedAt } satisfies DailyMemoryCommit);
-      await txDone(tx);
-      return { snapshot: existing, retainedDraft, outputText, created: false };
+      return { snapshot: existing, outputText, created: false };
     }
-    const [sites, trades, vendors, tasks, locations, types, materialItems] = await Promise.all([
-      request(tx.objectStore('sites').getAll()) as Promise<NamedMemory[]>, request(tx.objectStore('trade_types').getAll()) as Promise<NamedMemory[]>, request(tx.objectStore('trade_vendors').getAll()) as Promise<NamedMemory[]>, request(tx.objectStore('trade_tasks').getAll()) as Promise<NamedMemory[]>, request(tx.objectStore('location_memories').getAll()) as Promise<NamedMemory[]>, request(tx.objectStore('material_types').getAll()) as Promise<MaterialType[]>, request(tx.objectStore('material_memory_items').getAll()) as Promise<MaterialMemoryItem[]>,
-    ]);
-    const site = incrementNamed(sites, tx.objectStore('sites'), retainedDraft.siteNameSnapshot, stamp); if (site) { retainedDraft.siteId = site.id; retainedDraft.siteNameSnapshot = site.name; }
-    for (const trade of distinct(retainedDraft.tradeSections, (item) => normalizeName(item.tradeNameSnapshot))) incrementNamed(trades, tx.objectStore('trade_types'), trade.tradeNameSnapshot, stamp);
-    retainedDraft.tradeSections.forEach((trade) => { const memory = trades.find((item) => item.normalizedName === normalizeName(trade.tradeNameSnapshot)); if (memory) { trade.tradeTypeId = memory.id; trade.tradeNameSnapshot = memory.name; } });
-    const allTradeRows = [...retainedDraft.tradeSections, ...retainedDraft.contacts.map((contact) => ({ ...contact, workItems: contact.items.map((item) => ({ taskTextSnapshot: item.content, locationTextSnapshot: '' })) }))];
-    for (const row of distinct(allTradeRows, (item) => `${normalizeName(item.tradeNameSnapshot)}\u0000${normalizeName(item.vendorNameSnapshot)}`)) { const trade = trades.find((item) => item.normalizedName === normalizeName(row.tradeNameSnapshot)); if (!trade) continue; const vendor = incrementNamed(vendors, tx.objectStore('trade_vendors'), row.vendorNameSnapshot, stamp, trade.id); if (vendor && 'vendorId' in row) { row.vendorId = vendor.id; row.vendorNameSnapshot = vendor.name; } }
-    const taskValues = [
-      ...retainedDraft.tradeSections.flatMap((trade) => trade.workItems.map((work) => ({ tradeName: trade.tradeNameSnapshot, value: work.taskTextSnapshot }))),
-      ...retainedDraft.contacts.flatMap((contact) => contact.items.map((item) => ({ tradeName: contact.tradeNameSnapshot, value: contactTaskMemoryText(item.content) }))),
-    ];
-    for (const taskValue of distinct(taskValues, (item) => `${normalizeName(item.tradeName)}\u0000${normalizeName(item.value)}`)) { const trade = trades.find((item) => item.normalizedName === normalizeName(taskValue.tradeName)); if (trade) incrementNamed(tasks, tx.objectStore('trade_tasks'), taskValue.value, stamp, trade.id); }
-
-    for (const trade of retainedDraft.tradeSections) { const tradeMemory = trades.find((item) => item.normalizedName === normalizeName(trade.tradeNameSnapshot)); if (!tradeMemory) continue; for (const work of trade.workItems) { const task = tasks.find((item) => item.tradeTypeId === tradeMemory.id && item.normalizedName === normalizeName(work.taskTextSnapshot)); if (task) { work.taskId = task.id; work.taskTextSnapshot = task.name; } const location = locations.find((item) => item.normalizedName === normalizeName(work.locationTextSnapshot)); if (location) { work.locationId = location.id; work.locationTextSnapshot = location.name; } } }
-    for (const contact of retainedDraft.contacts) { const trade = trades.find((item) => item.normalizedName === normalizeName(contact.tradeNameSnapshot)); if (!trade) continue; contact.tradeTypeId = trade.id; const vendor = vendors.find((item) => item.tradeTypeId === trade.id && item.normalizedName === normalizeName(contact.vendorNameSnapshot)); if (vendor) contact.vendorId = vendor.id; }
-    for (const entry of distinct(retainedDraft.standaloneMaterialEntries, (item) => normalizeName(item.materialTypeSnapshot))) { const type = incrementMaterialType(types, tx.objectStore('material_types'), entry.materialTypeSnapshot, stamp); if (!type) continue; type.recentUnit = entry.unit || type.recentUnit; type.recentSupplierName = entry.supplierNameSnapshot || type.recentSupplierName; tx.objectStore('material_types').put(type); }
-    retainedDraft.standaloneMaterialEntries.forEach((entry) => { const type = types.find((item) => item.normalizedName === normalizeName(entry.materialTypeSnapshot)); if (type) { entry.materialTypeId = type.id; entry.materialTypeSnapshot = type.name; } });
-    const materialFields: Array<[MaterialEntry, MaterialMemoryField, string]> = retainedDraft.standaloneMaterialEntries.flatMap((entry): Array<[MaterialEntry, MaterialMemoryField, string]> => ([['itemName', entry.itemName], ['specification', entry.specification], ['unit', entry.unit], ['supplier', entry.supplierNameSnapshot]] as Array<[MaterialMemoryField, string]>).map(([fieldType, value]) => [entry, fieldType, value]));
-    for (const [entry, fieldType, value] of distinct(materialFields, ([material, field, fieldValue]) => `${material.materialTypeId ?? ''}\u0000${field}\u0000${normalizeName(fieldValue)}`)) { if (entry.materialTypeId) incrementMaterialItem(materialItems, tx.objectStore('material_memory_items'), entry.materialTypeId, fieldType, value, stamp); }
-    retainedDraft.updatedAt = stamp; const snapshot: FinalizedDailyReport = { ...structuredClone(retainedDraft), id: crypto.randomUUID(), outputText, templateVersion: DAILY_TEMPLATE_VERSION, finalizedAt: stamp, updatedAt: stamp };
-    tx.objectStore('daily_reports').put(snapshot); tx.objectStore('live_report_draft').put(retainedDraft); tx.objectStore('daily_memory_commits').put({ id: commitId, fingerprint, snapshotId: snapshot.id, outputText, committedAt: stamp } satisfies DailyMemoryCommit);
-    await txDone(tx); await pruneExpiredReports(); return { snapshot, retainedDraft, outputText, created: true };
-  } finally { database.close(); }
+    await rememberFinalizedDefaults(tx, report, stamp);
+    const snapshot: FinalizedDailyReport = {
+      ...report, id: crypto.randomUUID(), outputText, templateVersion: DAILY_TEMPLATE_VERSION, finalizedAt: stamp, updatedAt: stamp,
+    };
+    tx.objectStore('daily_reports').put(snapshot);
+    tx.objectStore('daily_memory_commits').put({ id: commitId, fingerprint, snapshotId: snapshot.id, outputText, committedAt: stamp } satisfies DailyMemoryCommit);
+    for (const old of snapshots) {
+      if (isFinalizedReportExpired(old.finalizedAt)) tx.objectStore('daily_reports').delete(old.id);
+    }
+    return { snapshot, outputText, created: true };
+  });
 }

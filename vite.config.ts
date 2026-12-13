@@ -11,6 +11,8 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'service-worker.ts',
       injectRegister: false,
+      // Include the local Astryx fonts so a cold offline reload uses the same metrics.
+      injectManifest: { globPatterns: ['**/*.{js,wasm,css,html,woff2}'] },
       registerType: 'prompt',
       manifest: {
         name: '施工日報與水位變化管理',

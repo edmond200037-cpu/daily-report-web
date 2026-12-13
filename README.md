@@ -10,8 +10,11 @@
 - `src/data/daily-repository.ts`：日報草稿、定稿、記憶與設定的 repository。
 - `src/daily`：日報領域、驗證、官方文字 formatter 與控制器。
 - `src/format`：日期與名稱格式規則。
-- `src/main.ts`：Hash 路由與手機優先的 UI 殼層。
-- `src/water-level`：井位、量測、變化量、解析、匯入與三天保留。
+- `src/main.ts` 載入應用程式，`src/app/application.ts` 負責啟動和路由事件，`src/app/` 組合 React 與 Astryx 畫面。
+- `src/sync/` 管理共用工地的待送操作、重試、衝突與補拉，`src/app/sync-runtime.ts` 串接工作區和畫面。
+- `src/water-level` 管理井位、量測、變化量、解析與匯入。最近三天只限制顯示，較早量測保留供計算使用。
+
+現行規則見 [ADR-014](docs/adr/014-current-memory-and-sharing-contract.md)。[架構審查與重構驗證](docs/architecture/refactoring-2026-12-13.md) 記錄資料流、相容性、風險及回退方式。
 
 ## 開發
 
@@ -35,11 +38,11 @@
 
 ## PWA 更新
 
-新版部署會更新 Service Worker cache 名稱；舊 App Shell cache 會在啟用新版本時清除，但 IndexedDB 不受影響。
+Workbox 依建置清單預先快取應用程式與本機字型。導覽優先使用網路，連線失敗時讀取快取的 `index.html`。新版下載完成後由使用者選擇套用。啟用時更新過期資源、清理已知舊快取，保留 IndexedDB。
 
 ## 已知限制
 
-工項棟號的共用同步需正式環境套用 `20261209130000_work_item_building_field.sql`；本次只新增 migration 檔案，未套用正式 Supabase。棟號與位置記憶規則見 [ADR-022](docs/adr/022-work-item-building.md)。
+工項棟號的共用同步需正式環境套用 `20261209130000_work_item_building_field.sql`。正式 Supabase 的套用狀態需由發布紀錄確認。棟號與位置記憶規則見 [ADR-022](docs/adr/022-work-item-building.md)。
 
 共用工地管理員查看成員與申請人 email，需要正式環境套用 `list_site_people` migration；RPC 尚未部署或讀取失敗時仍顯示 userId，不影響其他工地操作。離開工地前必須同步完所有操作，最後一位管理員須先指定另一位管理員；本機快取清理及保留範圍見 [ADR-021](docs/adr/021-leave-shared-site.md)。正式 OAuth、RPC 與手機實機操作仍需另行驗收。
 
@@ -51,4 +54,4 @@ React + Astryx 遷移進度與各路由狀態見 [ADR-019 頁面遷移狀態](do
 
 ## 本機手動 E2E 驗收
 
-安裝依賴後執行 `npx playwright install chromium`、`npm run test:e2e`。腳本由空白本機資料逐字填報，讀取「定稿並複製」的真實剪貼簿，與人工答案逐字比對；報告及首次量測基準存入 `artifacts/daily-e2e/`。此指令不接 CI、pre-push 或 `check:release`。安裝、答案維護、已知格式差異與日期邊界用法見[日報 E2E 驗收說明](docs/daily-e2e.md)。
+安裝依賴後執行 `npx playwright install chromium`、`npm run test:e2e`。腳本由空白本機資料逐字填報，讀取「定稿並複製」的真實剪貼簿，與改版前輸出逐字比對。人工答案的差異另存為 `official-answer.diff`，供核對格式。報告及首次量測基準存入 `artifacts/daily-e2e/`。此指令不接 CI、pre-push 或 `check:release`。安裝、答案維護、已知格式差異與日期邊界用法見[日報 E2E 驗收說明](docs/daily-e2e.md)。

@@ -220,7 +220,23 @@ export async function handleAccountClick(event: MouseEvent): Promise<void> {
       return;
     }
     if (button.dataset.accountAction === 'sign-in') { await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]); await signInWithGoogle(); appState.accountError = ''; return; }
-    if (button.dataset.accountAction === 'sign-out') { await switchActiveDataPartition(signOut); appState.accountSites = []; appState.accountActiveSiteId = null; appState.accountActiveSiteRole = null; appState.accountFeedback = '已登出並切回本機草稿與記憶資料；共用工地快取仍保留在此裝置。'; }
+    if (button.dataset.accountAction === 'sign-out') {
+      let warning = '';
+      await switchActiveDataPartition(async () => {
+        try { await signOut(); }
+        catch (error) {
+          // The SDK can clear its local session before reporting a remote failure.
+          const auth = await loadAuthSnapshot();
+          if (auth.session) throw error;
+          warning = error instanceof Error ? error.message : '無法確認遠端登出結果。';
+        }
+      });
+      appState.accountSites = [];
+      appState.accountActiveSiteId = null;
+      appState.accountActiveSiteRole = null;
+      appState.accountFeedback = '已登出並切回本機草稿與記憶資料；共用工地快取仍保留在此裝置。';
+      if (warning) appState.accountError = '已在此裝置登出，但遠端登出未確認。' + warning;
+    }
     if (button.dataset.accountAction === 'copy-join-code' && button.dataset.siteId) {
       const site = appState.accountSites.find((row) => row.id === button.dataset.siteId);
       if (!site) { appState.accountError = '找不到此工地的加入碼，請重新載入頁面後再試。'; await renderApp(); return; }

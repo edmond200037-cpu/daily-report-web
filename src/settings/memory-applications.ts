@@ -1,8 +1,8 @@
 import type { DailyReportV3 } from '../domain/daily';
 import { contactTaskMemoryText } from '../daily/entry-workflow';
 import { normalizeName } from '../format/normalization';
-import { openDatabase, transactionDone } from '../data/db.js';
-import { emptyMemoryPayload, memoryPayloadHash, SHARED_MEMORY_STORES, type MemoryPartition } from '../data/memory-partition';
+import { request, withTransaction } from '../data/db.js';
+import { emptyMemoryPayload, memoryPayloadHash, SHARED_MEMORY_STORES, type MemoryPartition, type MemorySnapshotPayload } from '../data/memory-partition';
 import { loadActiveSharedScope } from '../sync/context';
 import { buildSyncOperation } from '../sync/outbox';
 import { snapshotMemoryEntries } from '../sync/memory-entries';
@@ -43,18 +43,16 @@ export function applicationIdentity(date: string, item: MemoryApplication): stri
   // The same shared record on two devices is one application, not two retries.
   return JSON.stringify([date, item.source, item.store, normalizeName(item.parent ?? ''), item.fieldType ?? '', normalizeName(item.name)]);
 }
-const request = <T>(value: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => { value.onsuccess = () => resolve(value.result); value.onerror = () => reject(value.error); });
 const hash = async (value: string): Promise<string> => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map((n) => n.toString(16).padStart(2, '0')).join('');
 
 /** Called at explicit input boundaries, never by autosave, preview or sync. */
-export async function recordMemoryApplications(report: DailyReportV3): Promise<void> {
+export async function recordMemoryApplications(report: DailyReportV3): Promise<MemorySnapshotPayload> {
   const scope = await loadActiveSharedScope();
   if (report.shared && (!scope || scope.userId !== report.shared.userId || scope.siteId !== report.shared.siteId)) throw new Error('工地已切換，請回到原工地完成輸入。');
   const partitionId = scope ? `${scope.userId}:${scope.siteId}` : 'local';
   const items = await Promise.all(collectMemoryApplications(report).map(async (item) => ({ item, key: `apply:${await hash(applicationIdentity(report.date, item))}` })));
-  const db = await openDatabase() as IDBDatabase;
-  try {
-    const tx = db.transaction([...SHARED_MEMORY_STORES, 'memory_partitions', 'memory_entry_versions', 'memory_application_events', 'sync_outbox'], 'readwrite');
+  const names = [...SHARED_MEMORY_STORES, 'memory_partitions', 'memory_entry_versions', 'memory_application_events', 'sync_outbox'];
+  const committed = await withTransaction(names, async (tx) => {
     const stores: Record<string, Array<Record<string, any>>> = {};
     for (const name of SHARED_MEMORY_STORES) stores[name] = await request(tx.objectStore(name).getAll());
     const ledger = tx.objectStore('memory_application_events');
@@ -95,7 +93,29 @@ export async function recordMemoryApplications(report: DailyReportV3): Promise<v
     const previous = await request(tx.objectStore('memory_partitions').get(partitionId)) as MemoryPartition | undefined;
     const payload = { ...emptyMemoryPayload(), stores };
     tx.objectStore('memory_partitions').put({ id: partitionId, userId: scope?.userId ?? null, siteId: scope?.siteId ?? null, revision: previous?.revision ?? 0, payload, payloadHash: memoryPayloadHash(payload), updatedAt: stamp });
-    await transactionDone(tx);
-    if (scope) window.dispatchEvent(new Event('memory-outbox-changed'));
-  } finally { db.close(); }
+    return payload;
+  });
+  if (scope) window.dispatchEvent(new Event('memory-outbox-changed'));
+  return committed;
+}
+
+// Use the committed partition, including candidates. Suggestion lists deliberately hide them.
+export function linkMemoryIds(report: DailyReportV3, { stores }: MemorySnapshotPayload): void {
+  const find = (store: string, text: string, parent?: string | null) => {
+    const name = normalizeName(text);
+    const rows = stores[store] as Array<{ id: string; normalizedName: string; tradeTypeId?: string }>;
+    return rows.find((row) => row.normalizedName === name && row.tradeTypeId === parent)?.id ?? null;
+  };
+  if (!report.shared && !report.siteId) report.siteId = find('sites', report.siteNameSnapshot);
+  for (const entry of report.standaloneMaterialEntries) {
+    entry.materialTypeId ??= find('material_types', entry.materialTypeSnapshot);
+  }
+  for (const row of [...report.tradeSections, ...report.contacts]) {
+    row.tradeTypeId = find('trade_types', row.tradeNameSnapshot);
+    row.vendorId = find('trade_vendors', row.vendorNameSnapshot, row.tradeTypeId);
+    if ('workItems' in row) for (const work of row.workItems) {
+      work.taskId = find('trade_tasks', work.taskTextSnapshot, row.tradeTypeId);
+      work.locationId ??= find('location_memories', work.locationTextSnapshot);
+    }
+  }
 }

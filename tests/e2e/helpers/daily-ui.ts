@@ -164,9 +164,9 @@ export class DailyUI {
 }
 
 /** Taps a work item's reorder handle (a pointer tap opens the item menu) and picks one entry. */
-export async function pickWorkMenu(page: Page, name: '位置、樓層與備註' | '刪除工項') {
+export async function openWorkDetails(page: Page) {
   await page.locator('[data-work]').first().locator('xpath=ancestor-or-self::li[1]').locator('[data-astryx-list-reorder]').click();
-  await page.getByRole('menuitem', { name, exact: true }).click();
+  await expect(page.locator('[data-work-details]').first()).toBeVisible();
 }
 
 /** The 日報設定 sheet holds date, site and workspace; the summary row only shows them. */

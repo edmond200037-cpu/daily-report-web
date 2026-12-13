@@ -1,5 +1,6 @@
-import type { SpecialTemplateVariable, SpecialValue } from '../../types/domain';
 import { formatDate } from '../../format/date-format';
+
+interface SpecialTemplateVariable { key: string; type: 'text' | 'date' | 'time' | 'number'; required: boolean; }
 
 export function templateKeys(template: string): string[] {
   if (/\{[^}]*$|^[^{]*\}|\{\s*\}|\{[^{}]*[{}][^{}]*\}/.test(template)) throw new Error('模板大括號格式不正確。');
@@ -8,7 +9,7 @@ export function templateKeys(template: string): string[] {
   return [...new Set(keys)];
 }
 
-export function renderTemplate(template: string, variables: SpecialTemplateVariable[], values: SpecialValue): string {
+export function renderTemplate(template: string, variables: SpecialTemplateVariable[], values: Record<string, string>): string {
   const available = new Map(variables.map((item) => [item.key, item]));
   return template.replace(/\{([^{}]+)\}/g, (_, raw: string) => {
     const key = raw.trim(); const variable = available.get(key); const value = values[key]?.trim() ?? '';

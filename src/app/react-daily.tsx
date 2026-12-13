@@ -13,30 +13,19 @@ import { Button } from '@astryxdesign/core/Button';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
-import { app, appState } from './state';
+import { appState } from './state';
 import { activeDailyEditorDialog, automaticDateNotice, switchDailyDate } from './workspace-events';
 import { selectSharedSiteFromWorkspace } from '../account/account-controller';
 import { selectDailySite } from '../daily/views/daily-entry';
-import { handleDailyAction } from '../daily/views/daily-events';
+import { focusTrade, copySafetyCard, copyDaily, finalizeDaily } from '../daily/views/daily-events';
 import { isReadOnlySite } from './sync-runtime';
 import { ReadOnlyNotice } from './react-read-only';
 import { formatDailyReport } from '../daily/daily-formatter';
 import { formatSafetyCardReport, safetyCardIssues } from '../daily/safety-card-formatter';
 import { validateTrade, validateWorkerCount } from '../daily/daily-validator';
 import { formatDate } from '../format/date-format';
-import { notifyReact } from './react-store';
 import { dailySyncLabel } from '../daily/views/daily-view';
 import { duplicateVendorTradeIds, groupOutputTrades } from '../daily/daily-output-model';
-
-// The legacy dispatcher changes its button text. Keep that DOM outside React ownership.
-async function dispatchDailyAction(action: string, id?: string, field?: string): Promise<void> {
-  const command = document.createElement('button');
-  command.dataset.dailyAction = action;
-  if (id) command.dataset.id = id;
-  if (field) command.dataset.field = field;
-  await handleDailyAction(command, command);
-  notifyReact();
-}
 
 // The typed text only becomes the site when a suggestion (or the add row) is picked.
 function SiteNameInput({ source, isDisabled }: { source: SearchSource; isDisabled: boolean }) {
@@ -109,7 +98,7 @@ export function DailyReview() {
   const unavailable = Boolean(drafts.length || appState.contactEditor);
   const safetyIssues = safetyCardIssues(report);
   const safetyPreview = formatSafetyCardReport(report);
-  const changeOpen = (value: boolean) => { if (value) finalFocusRef.current = null; setOpen(value); appState.dailyPreviewOpen = value; };
+  const changeOpen = (value: boolean) => { if (value) finalFocusRef.current = null; setOpen(value); };
   return <VStack paddingBlock={2} paddingInline={4}>
     <HStack gap={3} vAlign="center">
       <Text type="supporting" maxLines={2}>{report.tradeSections.length} 筆施工 · {report.tradeSections.reduce((sum, trade) => sum + (validateWorkerCount(trade.workerCount) ? Number(trade.workerCount) : 0), 0)} 人 · {report.contacts.length} 筆聯絡 · {unavailable ? `尚有 ${drafts.length + Number(Boolean(appState.contactEditor))} 筆需補填` : complete ? '齊全' : '尚無施工紀錄'}</Text>
@@ -121,10 +110,7 @@ export function DailyReview() {
         <List hasDividers>{drafts.map((trade) => <ListItem key={trade.id} label={trade.tradeNameSnapshot || '施工紀錄'}
           description={validateTrade(trade, appState.daily.linkedMaterialEntries(trade.id))[0]?.message ?? '請整理重複廠商'}
           endContent={!isReadOnlySite() && <Button label="補填" data-daily-action="fix-entry" data-id={trade.id} size="lg" clickAction={async () => {
-            const issue = validateTrade(trade, appState.daily.linkedMaterialEntries(trade.id))[0]?.field;
-            await dispatchDailyAction('fix-entry', trade.id);
-            const field = issue === 'vendor' ? 'vendorNameSnapshot' : issue === 'workerCount' ? 'workerCount' : issue === 'trade' ? 'tradeNameSnapshot' : '';
-            finalFocusRef.current = app.querySelector<HTMLElement>(field ? `[data-trade-editor="${CSS.escape(trade.id)}"] [data-daily-field="${field}"]` : `[data-continuous-work="${CSS.escape(trade.id)}"]`);
+            finalFocusRef.current = await focusTrade(trade.id);
             changeOpen(false);
           }} />} />)}</List>
         {duplicateVendorTradeIds(report).size > 0 && <Text>同一工種存在重複廠商施工卡；預覽保留原內容，但不能定稿。</Text>}
@@ -136,18 +122,17 @@ export function DailyReview() {
           return <ListItem key={trade.id} label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot}`}
             description={issue.message}
             endContent={!isReadOnlySite() && <Button label="填寫" data-daily-action="fix-entry" data-id={trade.id} data-field="safetyCardHolders" size="lg" isDisabled={locked || isReadOnlySite()} clickAction={async () => {
-              await dispatchDailyAction('fix-entry', trade.id, 'safetyCardHolders');
-              finalFocusRef.current = app.querySelector<HTMLElement>(`[data-trade-editor="${CSS.escape(trade.id)}"] [data-daily-field="safetyCardHolders"]`);
+              finalFocusRef.current = await focusTrade(trade.id, 'safetyCardHolders');
               changeOpen(false);
             }} />} />;
         })}</List>
         <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{safetyPreview || '尚無職安卡資料'}</pre>
         <Button label="查看近 7 天" href="#daily/history" size="lg" />
       </VStack></LayoutContent>} footer={<LayoutFooter hasDivider padding={4} label="預覽固定操作"><VStack gap={2}>
-        <Button label="複製日報文字" size="lg" isDisabled={unavailable || !complete || locked} clickAction={() => dispatchDailyAction('copy')} data-daily-action="copy" />
-        <Button label="複製職安卡" size="lg" isDisabled={!safetyPreview || safetyIssues.some((issue) => issue.kind === 'invalid') || locked} clickAction={() => dispatchDailyAction('copy-safety-card')} data-daily-action="copy-safety-card" />
+        <Button label="複製日報文字" size="lg" isDisabled={unavailable || !complete || locked} clickAction={() => copyDaily()} data-daily-action="copy" />
+        <Button label="複製職安卡" size="lg" isDisabled={!safetyPreview || safetyIssues.some((issue) => issue.kind === 'invalid') || locked} clickAction={() => copySafetyCard()} data-daily-action="copy-safety-card" />
         {!isReadOnlySite() && <Button label="定稿並複製（草稿保留）" size="lg" variant="primary" data-daily-action="finalize" isDisabled={unavailable || !complete || locked || isReadOnlySite()}
-          clickAction={() => dispatchDailyAction('finalize')} />}
+          clickAction={() => finalizeDaily()} />}
         <output className="daily-output__feedback">{appState.dailyCopyFeedback}</output>
         <Button label="關閉預覽" size="lg" onClick={() => changeOpen(false)} />
       </VStack></LayoutFooter>} />

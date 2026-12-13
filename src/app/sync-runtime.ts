@@ -1,8 +1,9 @@
+import type { SharedScope } from '../domain/shared';
 import { listMemories, listMaterialTypes, listMaterialMemory, loadDailyDraftForDate } from '../data/daily-repository';
 import { createDailyDraft } from '../domain/daily';
 import { listAccessibleSites } from '../data/remote/site-repository';
 import { cacheActiveSiteRole } from '../data/local/shared-context';
-import { dailyOperationStatusSummary, listAllOperations } from '../sync/outbox';
+import { dailyOperationDate, listAllOperations } from '../sync/outbox';
 import type { SyncOperation } from '../sync/types';
 import { loadLastPulledAt, type SyncRunResult, runSyncOnce } from '../sync/engine';
 import { loadActiveSharedScope } from '../sync/context';
@@ -20,21 +21,35 @@ import { contactDirty } from '../daily/views/contact-view';
 import { capturePendingWork, commitInputMemories } from '../daily/views/daily-entry';
 import { automaticDailyDate } from './workspace-events';
 export async function refreshDailySyncStatus(): Promise<void> {
-  appState.dailySyncStatusUnknown = false;
-  const scope = await loadActiveSharedScope().catch(() => { appState.dailySyncStatusUnknown = true; return null; });
-  const summary = scope ? await dailyOperationStatusSummary(scope, appState.daily.report.date).catch(() => { appState.dailySyncStatusUnknown = true; return { pending: appState.dailySyncPendingCount, conflict: appState.dailySyncConflictCount }; }) : { pending: 0, conflict: 0 };
-  const operations = scope ? await listAllOperations(scope).catch(() => { appState.dailySyncStatusUnknown = true; return null; }) : [];
-  if (operations) { const memories = operations.filter((row) => row.entity === 'memory' || row.entity === 'memory-entry'); const problems = memories.filter((row) => ['blocked', 'failed', 'conflict'].includes(row.status)).length; appState.memoryQueueSummary = memories.length ? `・工地記憶待同步 ${memories.length} 筆${problems ? `（${problems} 筆需處理）` : ''}` : ''; }
-  appState.dailySyncPendingCount = summary.pending;
-  appState.dailySyncConflictCount = summary.conflict;
+  const epoch = appState.activeSyncEpoch;
+  const date = appState.daily.report.date;
+  try {
+    const scope = await loadActiveSharedScope();
+    const operations = scope ? await listAllOperations(scope) : [];
+    if (epoch !== appState.activeSyncEpoch || date !== appState.daily.report.date) return;
+    const daily = operations.filter((row) => dailyOperationDate(row) === date);
+    const memories = operations.filter((row) => row.entity === 'memory' || row.entity === 'memory-entry');
+    const problems = memories.filter((row) => ['blocked', 'failed', 'conflict'].includes(row.status)).length;
+    appState.memoryQueueSummary = memories.length ? `・工地記憶待同步 ${memories.length} 筆${problems ? `（${problems} 筆需處理）` : ''}` : '';
+    appState.dailySyncConflictCount = daily.filter((row) => row.status === 'conflict').length;
+    appState.dailySyncPendingCount = daily.length - appState.dailySyncConflictCount;
+    appState.dailySyncStatusUnknown = false;
+  } catch {
+    if (epoch !== appState.activeSyncEpoch || date !== appState.daily.report.date) return;
+    appState.dailySyncStatusUnknown = true;
+  }
   updateDailySaveStatus();
 }
 export async function refreshActiveMemoryCache(): Promise<void> {
-  [appState.dailySites, appState.dailyTrades, appState.dailyVendors, appState.dailyTasks, appState.dailyLocations, appState.materialTypes, appState.materialMemory] = await Promise.all([
+  const epoch = appState.activeSyncEpoch;
+  const rows = await Promise.all([
     listMemories('sites'), listMemories('trades', undefined, 'all'), listMemories('vendors', undefined, 'all'), listMemories('tasks', undefined, 'all'), listMemories('locations'), listMaterialTypes(), listMaterialMemory(),
   ]);
+  if (epoch !== appState.activeSyncEpoch) return;
+  [appState.dailySites, appState.dailyTrades, appState.dailyVendors, appState.dailyTasks, appState.dailyLocations, appState.materialTypes, appState.materialMemory] = rows;
 }
 export async function switchActiveDataPartition(changeContext: () => Promise<void>): Promise<void> {
+  if (appState.workspaceLoadError) throw new Error(appState.workspaceLoadError);
   if (appState.workspaceSwitching) throw new Error('工地切換中，請稍候。');
   if (materialDirty() || contactDirty() || settingsState.dirty) throw new Error('請先儲存目前表單，再切換工地。');
   appState.workspaceSwitching = true; appState.activeSyncEpoch += 1;
@@ -45,14 +60,27 @@ export async function switchActiveDataPartition(changeContext: () => Promise<voi
       await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]);
       const date = appState.daily.report.date;
       await changeContext();
-      await Promise.all([restoreActiveMemoryPartition(), restoreActiveWaterPartition()]);
-      appState.daily.replaceReport((await loadDailyDraftForDate(date)) ?? createDailyDraft(null, '', date));
-      appState.daily.expandedId = null; appState.activeWorkAuxEditor = null;
-      await refreshActiveMemoryCache();
-      const scope = await loadActiveSharedScope(); appState.lastPulledAt = scope ? await loadLastPulledAt(scope) : null;
-      appState.syncFeedback = '';
+      // The active scope has changed. Never persist the previous workspace under its key.
+      try {
+        await Promise.all([restoreActiveMemoryPartition(), restoreActiveWaterPartition()]);
+        appState.daily.replaceReport((await loadDailyDraftForDate(date)) ?? createDailyDraft(null, '', date));
+        appState.daily.expandedId = null;
+        appState.activeWorkAuxEditor = null;
+        await refreshActiveMemoryCache();
+        const scope = await loadActiveSharedScope();
+        appState.lastPulledAt = scope ? await loadLastPulledAt(scope) : null;
+        appState.syncFeedback = '';
+      } catch (error) {
+        appState.workspaceLoadError = '工地已切換，但資料尚未載入完成。已暫停寫入，請重新載入。';
+        throw error;
+      }
     });
-  } finally { appState.workspaceSwitching = false; scheduleBackgroundSync(); }
+  } finally {
+    if (!appState.workspaceLoadError) {
+      appState.workspaceSwitching = false;
+      scheduleBackgroundSync();
+    }
+  }
 }
 export function isReadOnlySite(): boolean {
   return Boolean(appState.accountActiveSiteId) && (appState.accountSites.find((site) => site.id === appState.accountActiveSiteId)?.role ?? appState.accountActiveSiteRole) === 'viewer';
@@ -61,6 +89,25 @@ function formatSyncFeedback(result: SyncRunResult, operations: SyncOperation[]):
   const pending = operations.length; const blocked = operations.filter((row) => ['blocked', 'failed', 'conflict'].includes(row.status)).length;
   return `日報：送出 ${result.dailyApplied}／接收 ${result.dailyPulled}；水位：送出 ${result.waterApplied}／接收 ${result.waterPulled}；工地記憶：送出 ${result.memoryApplied}／接收 ${result.memoryPulled}；本輪衝突 ${result.conflicts}、失敗 ${result.failed}；尚未送達 ${pending} 筆，其中 ${blocked} 筆需處理。${result.pullError ? ` 接收失敗：${result.pullError}` : ''}`;
 }
+async function refreshAfterSync(scope: SharedScope, result: SyncRunResult, epoch: number): Promise<boolean> {
+  if (epoch !== appState.activeSyncEpoch) return false;
+  const cursor = await loadLastPulledAt(scope);
+  if (epoch !== appState.activeSyncEpoch) return false;
+  appState.lastPulledAt = cursor;
+  if (result.memoryPulled) await refreshActiveMemoryCache();
+  if (epoch !== appState.activeSyncEpoch) return false;
+  if (result.dailyPulled) {
+    const date = appState.daily.report.date;
+    const report = await loadDailyDraftForDate(date);
+    if (epoch !== appState.activeSyncEpoch) return false;
+    if (report && appState.daily.report.date === date) appState.daily.mergeRemote(report);
+  }
+  if (result.waterPulled && appState.water) await appState.water.refresh();
+  if (epoch !== appState.activeSyncEpoch) return false;
+  await refreshDailySyncStatus();
+  return epoch === appState.activeSyncEpoch;
+}
+
 export async function syncActiveSiteNow(): Promise<SyncRunResult | null> {
   if (appState.workspaceSwitching || appState.dateSwitching || appState.syncInFlight) return null;
   const route = parseRoute(location.hash);
@@ -76,19 +123,14 @@ export async function syncActiveSiteNow(): Promise<SyncRunResult | null> {
     if (!scope) { appState.syncFeedback = '請先登入並選擇共用工地。'; return null; }
     await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]);
     const result = await runSyncOnce(scope);
+    if (!await refreshAfterSync(scope, result, epoch)) return null;
+    const operations = await listAllOperations(scope);
     if (epoch !== appState.activeSyncEpoch) return null;
-    appState.lastPulledAt = await loadLastPulledAt(scope);
-    await refreshDailySyncStatus();
-    if (result.memoryPulled) await refreshActiveMemoryCache();
-    if (result.waterPulled && appState.water) await appState.water.refresh();
-    if (result.dailyPulled) {
-      const refreshed = await loadDailyDraftForDate(appState.daily.report.date);
-      if (refreshed) appState.daily.mergeRemote(refreshed);
-    }
-    appState.syncFeedback = formatSyncFeedback(result, await listAllOperations(scope));
+    appState.syncFeedback = formatSyncFeedback(result, operations);
     appState.accountFeedback = `同步結果：${appState.syncFeedback}`;
     return result;
   } catch (error) {
+    if (epoch !== appState.activeSyncEpoch) return null;
     appState.syncFeedback = error instanceof Error ? `同步失敗：${error.message}` : '同步失敗，請查看共用工地的診斷資訊。';
     appState.accountLoadError = appState.syncFeedback;
     return null;
@@ -106,12 +148,15 @@ async function runBackgroundSync(): Promise<void> {
   if (epoch !== appState.activeSyncEpoch) return;
   if (!appState.accountSites.length) {
     try {
-      appState.accountSites = await listAccessibleSites(scope.userId);
+      const sites = await listAccessibleSites(scope.userId);
+      if (epoch !== appState.activeSyncEpoch) return;
+      appState.accountSites = sites;
       appState.accountActiveSiteId = scope.siteId;
       appState.accountActiveSiteRole = appState.accountSites.find((site) => site.id === scope.siteId)?.role ?? null;
       await cacheActiveSiteRole(scope.userId, appState.accountActiveSiteRole);
     } catch { /* Cached role remains available while offline. */ }
   }
+  if (epoch !== appState.activeSyncEpoch || appState.syncInFlight) return;
   if (appState.subscribedSiteId !== scope.siteId) {
     appState.unsubscribeSiteChanges?.(); appState.subscribedSiteId = scope.siteId;
     appState.unsubscribeSiteChanges = subscribeToSiteChanges(scope, scheduleBackgroundSync);
@@ -120,12 +165,7 @@ async function runBackgroundSync(): Promise<void> {
   try {
     await persistActiveMemoryPartition();
     const result = await runSyncOnce(scope, false);
-    if (epoch !== appState.activeSyncEpoch) return;
-    appState.lastPulledAt = await loadLastPulledAt(scope);
-    if (result.memoryPulled) await refreshActiveMemoryCache();
-    if (result.dailyPulled) { const report = await loadDailyDraftForDate(appState.daily.report.date); if (report) appState.daily.mergeRemote(report); }
-    if (result.waterPulled && appState.water) await appState.water.refresh();
-    await refreshDailySyncStatus();
+    if (!await refreshAfterSync(scope, result, epoch)) return;
     const focused = document.activeElement;
     if ((result.memoryPulled || result.dailyPulled) && !(focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement || focused instanceof HTMLSelectElement) && !(parseRoute(location.hash).module === 'account' && appState.memoryImportPreview) && !appState.daily.expandedId && !appState.tradePickerOpen && !settingsState.dirty && !materialDirty() && !contactDirty()) await renderApp();
   } catch (error) {
@@ -147,6 +187,12 @@ export const cloudMemorySignature = (rows: RemoteMemoryEntry[]): string => JSON.
 export function bindBackgroundSync(): void {
   window.addEventListener('memory-outbox-changed', scheduleBackgroundSync);
   window.addEventListener('online', scheduleBackgroundSync);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { void appState.daily.flush(); void persistActiveMemoryPartition(); void persistActiveWaterPartition(); } else void automaticDailyDate.check().finally(scheduleBackgroundSync); });
+  document.addEventListener('visibilitychange', () => {
+    if (appState.workspaceSwitching) return;
+    if (document.hidden) {
+      void Promise.all([appState.daily.flush(), persistActiveMemoryPartition(), persistActiveWaterPartition()])
+        .catch((error) => console.warn('離開頁面時保存失敗。', error));
+    } else void automaticDailyDate.check().finally(scheduleBackgroundSync);
+  });
   window.setInterval(scheduleBackgroundSync, 30_000);
 }

@@ -21,11 +21,31 @@ export function openDatabase() {
 }
 /** All IndexedDB callers must enter through this module so upgrades run once. */
 export async function runMigration() { const db = await openDatabase(); db.close(); }
-const result = (request) => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
-export async function get(store, id) { const db = await openDatabase(); try { return await result(db.transaction(store).objectStore(store).get(id)); } finally { db.close(); } }
-export async function list(store) { const db = await openDatabase(); try { return await result(db.transaction(store).objectStore(store).getAll()); } finally { db.close(); } }
-export async function put(store, value) { const db = await openDatabase(); try { await result(db.transaction(store, 'readwrite').objectStore(store).put(value)); } finally { db.close(); } }
-export async function remove(store, id) { const db = await openDatabase(); try { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).delete(id); await transactionDone(tx); } finally { db.close(); } }
-export async function replaceRecords(store, records) { const db = await openDatabase(); try { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).clear(); records.forEach((record) => tx.objectStore(store).put(record)); await transactionDone(tx); } finally { db.close(); } }
+export const request = (request) => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+export async function get(store, id) { const db = await openDatabase(); try { return await request(db.transaction(store).objectStore(store).get(id)); } finally { db.close(); } }
+export async function list(store) { const db = await openDatabase(); try { return await request(db.transaction(store).objectStore(store).getAll()); } finally { db.close(); } }
+export async function put(store, value) {
+  await withTransaction([store], (tx) => tx.objectStore(store).put(value));
+}
+export async function remove(store, id) {
+  await withTransaction([store], (tx) => tx.objectStore(store).delete(id));
+}
 export const transactionDone = (tx) => new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error || new Error('資料寫入失敗。')); tx.onabort = () => reject(tx.error || new Error('資料寫入失敗。')); });
-export async function withTransaction(storeNames, operation) { const db = await openDatabase(); try { const tx = db.transaction(storeNames, 'readwrite'); await operation(tx); await transactionDone(tx); } finally { db.close(); } }
+
+// Only await IDB requests inside operation. A request succeeding does not guarantee a commit.
+export async function withTransaction(storeNames, operation) {
+  const db = await openDatabase();
+  try {
+    const tx = db.transaction(storeNames, 'readwrite');
+    const done = transactionDone(tx);
+    try {
+      const result = await operation(tx);
+      await done;
+      return result;
+    } catch (error) {
+      try { tx.abort(); } catch { /* already aborted */ }
+      await done.catch(() => undefined);
+      throw error;
+    }
+  } finally { db.close(); }
+}

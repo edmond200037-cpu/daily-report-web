@@ -3,7 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { openDatabase, get, put } from '../../src/data/db.js';
 import { createDailyDraft } from '../../src/domain/daily';
 import type { MaterialEntry } from '../../src/domain/daily';
-import { updateMaterialMemoryItem } from '../../src/data/daily-repository';
+import { updateMaterialMemoryItem, loadDailyDraftForDate, saveDailyDraft, renameMaterialType, deleteMaterialType } from '../../src/data/daily-repository';
 
 beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('window', { setTimeout: vi.fn(), clearTimeout: vi.fn(), dispatchEvent: vi.fn() }); vi.stubGlobal('document', { activeElement: null }); });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -26,6 +26,17 @@ describe('updateMaterialMemoryItem', () => {
     expect((await get('material_types', 'mt')).recentSupplierName).toBe('新供應商');
     expect(next.standaloneMaterialEntries[0].supplierNameSnapshot).toBe('新供應商');
     expect((await get('daily_reports', 'snap')).outputText).toBe('天誠');
+  });
+  it('材料改名與刪除同步更新日期分區，保留其他分頁的修改及歷史快照', async () => {
+    const report = await seed();
+    await saveDailyDraft({ ...report, siteNameSnapshot: '新工地' });
+    await renameMaterialType(report, 'mt', '預拌混凝土');
+    const saved = await loadDailyDraftForDate(report.date);
+    expect(saved?.siteNameSnapshot).toBe('新工地');
+    expect(saved?.standaloneMaterialEntries[0].materialTypeSnapshot).toBe('預拌混凝土');
+    await deleteMaterialType(report, 'mt');
+    expect((await loadDailyDraftForDate(report.date))?.standaloneMaterialEntries).toEqual([]);
+    expect(await get('daily_reports', 'snap')).toMatchObject({ outputText: '天誠' });
   });
   it('拒絕空值與同類型重複值', async () => {
     const report = await seed();

@@ -1,4 +1,4 @@
-import { openDatabase, transactionDone } from '../data/db.js';
+import { request, openDatabase, transactionDone } from '../data/db.js';
 import { getSupabaseClient } from '../data/remote/supabase-client';
 import type { SharedScope } from '../domain/shared';
 import { applyFieldMutations, buildFieldMutations, type FieldMutation } from './field-mutations';
@@ -7,7 +7,6 @@ import type { SyncConflict, SyncOperation } from './types';
 import { findCloudMemoryEntry, alignMemoryEntryIdentity, assertMemoryResolution } from './memory-identity';
 import type { MemoryEntryPayload } from './memory-entries';
 
-const request = <T>(value: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => { value.onsuccess = () => resolve(value.result); value.onerror = () => reject(value.error); });
 export type ConflictKind = 'daily' | 'water' | 'memory';
 export interface ConflictDiff { path: string; kind: '新增' | '修改' | '刪除'; local: unknown; cloud: unknown; }
 export interface ConflictReview { id: string; operationId: string; kind: ConflictKind; entity: SyncOperation['entity']; reportDate?: string; createdAt: string; local: Record<string, unknown>; cloud: Record<string, unknown>; cloudRevision: number; cloudEntityId: string; diffs: ConflictDiff[]; }

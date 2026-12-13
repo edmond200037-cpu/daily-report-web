@@ -108,3 +108,12 @@ describe('日報保存期間的編輯', () => {
     expect(baseline?.tradeSections[0].workerCount).toBe('5');
   });
 });
+
+it('編輯器提交失敗後，放棄輸入不會在下次自動保存時寫回', async () => {
+  const controller = new DailyController();
+  vi.mocked(saveDailyDraft).mockRejectedValueOnce(new Error('交易失敗')).mockImplementation(async (draft) => structuredClone(draft));
+  await expect(controller.flush((draft) => { draft.siteNameSnapshot = '待提交'; })).rejects.toThrow('交易失敗');
+  expect(controller.report.siteNameSnapshot).toBe('');
+  await controller.flush();
+  expect(vi.mocked(saveDailyDraft).mock.calls[1][0].siteNameSnapshot).toBe('');
+});

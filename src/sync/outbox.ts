@@ -1,4 +1,4 @@
-import { list, put, remove } from '../data/db.js';
+import { list, put, remove, request, withTransaction } from '../data/db.js';
 import { sharedScopeKey, type SharedScope } from '../domain/shared';
 import { canRetryAt, retryDelayMs, type SyncEntity, type SyncOperation } from './types';
 import { classifySyncError } from './error-diagnostics';
@@ -18,6 +18,10 @@ export async function enqueueSyncOperation(input: EnqueueInput): Promise<SyncOpe
   return operation;
 }
 
+function ready(row: SyncOperation, now: Date, manual: boolean): boolean {
+  return canRetryAt(row, now) || (manual && (row.status === 'failed' || row.status === 'pending'));
+}
+
 export async function listReadyOperations(scope: SharedScope, now = new Date(), manual = false): Promise<SyncOperation[]> {
   const key = sharedScopeKey(scope);
   const memoryRank = (row: SyncOperation): number => {
@@ -26,7 +30,7 @@ export async function listReadyOperations(scope: SharedScope, now = new Date(), 
     return kind === 'vendor' || kind === 'task' || kind === 'material-item' ? 2 : 1;
   };
   return (await list('sync_outbox') as SyncOperation[])
-    .filter((row) => sharedScopeKey(row) === key && (canRetryAt(row, now) || (manual && (row.status === 'failed' || row.status === 'pending'))))
+    .filter((row) => sharedScopeKey(row) === key && ready(row, now, manual))
     .sort((a, b) => memoryRank(a) - memoryRank(b) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
@@ -43,14 +47,11 @@ export async function listAllOperations(scope: SharedScope): Promise<SyncOperati
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
-export async function dailyOperationStatusSummary(scope: SharedScope, reportDate?: string): Promise<{ pending: number; conflict: number }> {
-  const key = sharedScopeKey(scope);
-  const rows = (await list('sync_outbox') as SyncOperation[]).filter((row) => sharedScopeKey(row) === key && (row.entity === 'daily-draft' || row.entity === 'daily-patch') && (!reportDate || (row.entity === 'daily-patch' ? (row.payload as { reportDate?: string }).reportDate : (row.payload as { date?: string }).date) === reportDate));
-  return {
-    pending: rows.filter((row) => row.status !== 'conflict').length,
-    conflict: rows.filter((row) => row.status === 'conflict').length,
-  };
-}
+export const dailyOperationDate = (operation: SyncOperation): string | undefined => operation.entity === 'daily-patch'
+  ? (operation.payload as { reportDate?: string } | undefined)?.reportDate
+  : operation.entity === 'daily-draft'
+    ? (operation.payload as { date?: string } | undefined)?.date
+    : undefined;
 
 export async function listSyncDiagnostics(scope: SharedScope): Promise<SyncOperation[]> {
   const key = sharedScopeKey(scope);
@@ -75,10 +76,20 @@ export async function retryMissingRpcOperations(scope: SharedScope, options: { r
   return retried;
 }
 
-export async function markOperationSending(operation: SyncOperation): Promise<SyncOperation> {
-  const next: SyncOperation = { ...operation, status: 'sending', updatedAt: new Date().toISOString() };
-  await put('sync_outbox', next);
-  return next;
+// Re-read by key: an edit may have superseded the candidate after the ready list was built.
+// Read and claim in one transaction so a deleted operation can never be reinserted here.
+export async function markOperationSending(candidate: SyncOperation, unresolved: ReadonlySet<string>, manual: boolean): Promise<SyncOperation | undefined> {
+  return withTransaction(['sync_outbox'], async (tx) => {
+    const queue = tx.objectStore('sync_outbox');
+    const row = await request(queue.get(candidate.id)) as SyncOperation | undefined;
+    const now = new Date();
+    if (!row || sharedScopeKey(row) !== sharedScopeKey(candidate) || row.mutationId !== candidate.mutationId
+      || row.entity === 'memory' || !ready(row, now, manual)
+      || row.dependsOnEntityIds?.some((id) => unresolved.has(id))) return;
+    const next: SyncOperation = { ...row, status: 'sending', updatedAt: now.toISOString() };
+    queue.put(next);
+    return next;
+  });
 }
 
 export async function markOperationFailed(operation: SyncOperation, error?: unknown): Promise<SyncOperation> {

@@ -5,6 +5,7 @@ import { commitActiveWaterPartition } from '../data/water-partition';
 const stamp = () => new Date().toISOString();
 
 export const loadPoints = async () => (await list('water_level_points')).sort((a, b) => a.sortOrder - b.sortOrder);
+// Older readings still determine the first visible change.
 export const loadLogs = async () => recalculate(await list('water_level_logs')).filter((log) => withinRecentThreeDays(log.measuredAt));
 
 function pointForName(points, name, id) {
@@ -45,6 +46,4 @@ export async function importLog(segment, existingId) {
   });
 }
 export async function deleteLog(id) { await commitActiveWaterPartition((payload) => { payload.logs = recalculate(payload.logs.filter((log) => log.id !== id)); }); }
-// Retention is a read filter. Only deleteLog emits a shared deletion.
-export async function prune() {}
 export const newLog = (points) => ({ id: '', measuredAt: `${localDate()}T${String(new Date().getHours()).padStart(2, '0')}:00`, battery: '', readings: points.map((point) => ({ pointId: point.id, pointNameSnapshot: point.name, value: '', change: null })) });

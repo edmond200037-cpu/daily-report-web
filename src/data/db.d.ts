@@ -1,0 +1,11 @@
+export const DB_VERSION: number;
+export const STORES: string[];
+export function openDatabase(): Promise<IDBDatabase>;
+export function runMigration(): Promise<void>;
+export function request<T>(request: IDBRequest<T>): Promise<T>;
+export function transactionDone(tx: IDBTransaction): Promise<void>;
+export function withTransaction<T>(stores: string[], operation: (tx: IDBTransaction) => Promise<T> | T): Promise<T>;
+export function get<T = any>(store: string, id: string): Promise<T | undefined>;
+export function list<T = any>(store: string): Promise<T[]>;
+export function put(store: string, value: unknown): Promise<void>;
+export function remove(store: string, id: string): Promise<void>;

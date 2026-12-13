@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { linkMemoryIds, recordMemoryApplications } from '../../src/settings/memory-applications';
 import { openDatabase } from '../../src/data/db.js';
-import { createDailyDraft, createTrade, createWorkItem, type DailyReportV3 } from '../../src/domain/daily';
-import { finalizeDailyReport, outputFingerprint, pruneExpiredReports } from '../../src/data/daily-repository';
+import { createDailyDraft, createMaterialEntry, createTrade, createWorkItem, type DailyReportV3 } from '../../src/domain/daily';
+import { finalizeDailyReport, outputFingerprint, pruneExpiredReports, saveDailyDraft } from '../../src/data/daily-repository';
 
 const reference = new Date('2026-12-11T04:00:00Z');
 const memoryStores = ['sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'location_memories', 'material_types', 'material_memory_items'];
@@ -37,6 +38,49 @@ describe('定稿同範圍同日期內容去重', () => {
     expect(await rows('daily_reports')).toEqual(beforeSnapshots);
     expect(await memories()).toEqual(beforeMemories);
     expect(await rows('daily_memory_commits')).toEqual([expect.objectContaining({ snapshotId: first.snapshot.id, fingerprint: await outputFingerprint('A'), outputText: 'A' })]);
+  });
+
+  it('定稿只凍結提交時的資料，不覆蓋較新的草稿或另建工種記憶', async () => {
+    const report = draft();
+    const latest = draft();
+    latest.siteNameSnapshot = '另一分頁已更新';
+    await saveDailyDraft(latest);
+    const pending = finalizeDailyReport(report, '已提交文字');
+    report.siteNameSnapshot = '雜湊期間的輸入';
+    const { snapshot } = await pending;
+    expect(snapshot.siteNameSnapshot).toBe('測試工地');
+    expect(await rows('daily_reports')).toEqual([snapshot]);
+    expect(snapshot.outputText).toBe('已提交文字');
+    expect(await rows('live_report_draft')).toEqual([latest]);
+    expect(await rows('draft_partitions')).toEqual([expect.objectContaining({ report: latest })]);
+    expect(await rows('trade_types')).toEqual([]);
+    expect(await rows('sites')).toEqual([expect.objectContaining({ name: '測試工地', status: 'candidate' })]);
+  });
+
+  it('定稿保留同類進料第一筆的常用單位和供應商，不增加有效套用次數', async () => {
+    const report = draft();
+    report.standaloneMaterialEntries = ['甲', '乙'].map((supplierNameSnapshot, i) => ({
+      ...createMaterialEntry(i), materialTypeSnapshot: '鋼筋', unit: '噸', supplierNameSnapshot,
+    }));
+    await finalizeDailyReport(report, '進料');
+    expect(await rows('material_types')).toEqual([expect.objectContaining({ recentUnit: '噸', recentSupplierName: '甲', usageCount: 0 })]);
+  });
+
+  it('有效套用回填新工地、材料與工種識別，快照與已更改的輸入不受影響', async () => {
+    const report = draft();
+    report.standaloneMaterialEntries.push({ ...createMaterialEntry(0), materialTypeSnapshot: '鋼筋' });
+    const { snapshot } = await finalizeDailyReport(report, '輸出');
+    const memories = await recordMemoryApplications(report);
+    const changed = structuredClone(report);
+    changed.siteNameSnapshot = '別的工地';
+    linkMemoryIds(changed, memories);
+    expect(changed.siteId).toBeNull();
+    linkMemoryIds(report, memories);
+    expect(report.siteId).toBeTruthy();
+    expect(report.standaloneMaterialEntries[0].materialTypeId).toBeTruthy();
+    expect(report.tradeSections[0].vendorId).toBeTruthy();
+    expect(report.tradeSections[0].workItems[0].taskId).toBeTruthy();
+    expect(await rows('daily_reports')).toEqual([snapshot]);
   });
 
   it('相同文字不同日期仍建立各自快照', async () => {

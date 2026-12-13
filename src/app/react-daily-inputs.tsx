@@ -31,17 +31,16 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { appState } from './state';
 import { useAppVersion, notifyReact } from './react-store';
 import { isReadOnlySite } from './sync-runtime';
-import { handleDailyAction, scrollAndFocus } from '../daily/views/daily-events';
+import { finishTrade, saveContact, saveMaterial, scrollAndFocus } from '../daily/views/daily-events';
 import {
   commitInputMemories,
   persistEntryDraft,
   showEntrySaveError,
 } from '../daily/views/daily-entry';
 import {
-  snapshotWorkDrafts,
   subscribeWorkDrafts,
   workDraft,
-  restoreWorkDrafts,
+  setWorkDraft,
   workSuggestions,
   clearWorkItemDetails,
 } from '../daily/work-input';
@@ -77,13 +76,6 @@ const source = (rows: { id: string; name: string; status?: 'candidate' | 'confir
 });
 const CREATE_PREFIX = '加入「';
 const selected = (text: string) => (text ? { id: text, label: text } : null);
-async function action(name: string, data: Record<string, string> = {}) {
-  if (locked()) return;
-  const command = document.createElement('button');
-  Object.assign(command.dataset, { dailyAction: name, ...data });
-  await handleDailyAction(command, command);
-  notifyReact();
-}
 function change(mutator: () => void) {
   if (locked()) return;
   mutator();
@@ -146,7 +138,9 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
       handle.style.minHeight = 'var(--spacing-12)';
       // Reserve the handle only beside the task input, leaving details full width.
       handle.style.position = 'absolute';
-      handle.style.insetBlockStart = 'var(--spacing-2)';
+      // Undo List's negative hit-area margin and center the 12-unit handle on the 11-unit input.
+      handle.style.marginBlock = '0';
+      handle.style.insetBlockStart = 'calc(var(--spacing-2) + (var(--spacing-11) - var(--spacing-12)) / 2)';
       handle.style.insetInlineEnd = '0';
     }
     return interceptHandleTap(li, () => setDetails((open) => !open));
@@ -388,11 +382,8 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
     ],
   });
   const [epoch, setEpoch] = useState(0);
-  const [query, setQuery] = useState(
-    () => new Map(snapshotWorkDrafts()).get(trade.id) ?? '',
-  );
   const [seed, setSeed] = useState(() =>
-    selected(new Map(snapshotWorkDrafts()).get(trade.id) ?? ''),
+    selected(workDraft(trade.id)),
   );
   const composing = useRef(false);
   const composerInput = useRef<HTMLInputElement>(null);
@@ -418,11 +409,17 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
       if (locked()) return;
       const from = trade.workItems.findIndex((row) => row.id === key);
       if (from < 0 || from === to) return;
-      const before = structuredClone(trade.workItems);
+      const before = trade.workItems.map((row) => row.id);
       appState.daily.reorderWorkItems(trade.id, from, to);
       notifyReact();
       void appState.daily.flush().catch((error) => {
-        trade.workItems = before;
+        // Keep any text typed while IndexedDB was saving. Only restore the order.
+        const current = appState.daily.trade(trade.id);
+        if (current) {
+          const rank = new Map(before.map((id, index) => [id, index]));
+          current.workItems.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+          current.workItems.forEach((row, index) => row.sortOrder = index);
+        }
         showEntrySaveError(error);
         notifyReact();
         alert('工項排序儲存失敗，已恢復原順序。');
@@ -431,13 +428,10 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
     isReorderable: () => !locked(),
   });
   const setDraft = (value: string) => {
-    setQuery(value);
-    const drafts = new Map(snapshotWorkDrafts());
-    drafts.set(trade.id, value);
-    restoreWorkDrafts([...drafts]);
+    setWorkDraft(trade.id, value);
     persistEntryDraft();
   };
-  const add = (value = query) => {
+  const add = (value: string) => {
     if (locked()) return;
     for (const name of splitWorkInput(value, true).committed)
       appState.daily.addWorkItem(
@@ -1172,7 +1166,7 @@ export function DailyInputs() {
           <TradeEntryPreview trade={editingTrade} />
           <Grid columns={2} gap={2}>
           <Button label="完成施工紀錄" data-daily-action="finish-entry" variant="primary" size="lg" isDisabled={locked()}
-            clickAction={() => action('finish-entry', { id: editingTrade.id })} />
+            clickAction={() => finishTrade(editingTrade.id)} />
           <Button label="關閉" size="lg" onClick={closeTrade} />
         </Grid></VStack>}>
         {editingTrade && <VStack gap={4}>
@@ -1186,7 +1180,7 @@ export function DailyInputs() {
               ? '獨立進料尚未連接工種，不會輸出到日報。' : undefined} />}
           <Grid columns={2} gap={2}>
           <Button label="儲存進料" data-daily-action="save-material" variant="primary" size="lg" isDisabled={locked()}
-            clickAction={() => action('save-material')} />
+            clickAction={() => saveMaterial()} />
           <Button label="取消進料輸入" size="lg" clickAction={cancelMaterial} />
         </Grid></VStack>}>
         {appState.materialEditor && <VStack gap={4}>
@@ -1202,7 +1196,7 @@ export function DailyInputs() {
           {appState.contactEditor && <EntryPreview text={previewContactEntry(report, appState.contactEditor)} />}
           <Grid columns={2} gap={2}>
           <Button label="完成聯絡事項" data-daily-action="save-contact" variant="primary" size="lg" isDisabled={locked()}
-            clickAction={() => action('save-contact')} />
+            clickAction={() => saveContact()} />
           <Button label="取消聯絡輸入" size="lg" clickAction={cancelContact} />
         </Grid></VStack>}>
         {appState.contactEditor && <VStack gap={4}>

@@ -1,5 +1,4 @@
-import { createContact, createSpecial, createSupply, createTrade, createWorkItem, createMaterialEntry, timestamp, type ContactItem, type DailyReportV3, type MaterialEntry, type SpecialItem, type SupplyType, type TradeSection } from '../domain/daily';
-import { localToday } from '../format/date-format';
+import { createDailyDraft, createContact, createSpecial, createSupply, createTrade, createWorkItem, createMaterialEntry, timestamp, type ContactItem, type DailyReportV3, type MaterialEntry, type SpecialItem, type SupplyType, type TradeSection } from '../domain/daily';
 import { saveDailyDraft } from '../data/daily-repository';
 import { DailyEditConflict, dailyDraftContent, mergeEditorIntent, refreshCompleteness } from './input-workflow';
 import { validateTrade } from './daily-validator';
@@ -26,22 +25,28 @@ export class DailyController {
   private queued?: Promise<void>;
   private pendingSaves = 0;
   private saveFailed = false;
-  constructor(report?: DailyReportV3, private readonly onSaveState?: (state: DailySaveState) => void, persisted = false) { const now = timestamp(); this.report = { id: 'current', date: localToday(), siteId: null, siteNameSnapshot: '', activeTab: 'engineering', tradeSections: [], standaloneMaterialEntries: [], supplies: [], contacts: [], specialItems: [], createdAt: now, updatedAt: now, ...report }; this.report.siteId ??= null; this.report.supplies ??= []; this.report.standaloneMaterialEntries ??= []; this.report.tradeSections.forEach((trade) => trade.materialEntries ??= []); this.report.contacts ??= []; this.report.specialItems ??= []; this.normalizeMaterialConnections(); refreshCompleteness(this.report); this.baseline = structuredClone(this.report); if (persisted && report) this.savedContent = dailyDraftContent(this.report); }
+  constructor(report?: DailyReportV3, private readonly onSaveState?: (state: DailySaveState) => void, persisted = false) {
+    this.report = { ...createDailyDraft(), ...report };
+    this.report.siteId ??= null; this.report.supplies ??= []; this.report.standaloneMaterialEntries ??= []; this.report.tradeSections.forEach((trade) => trade.materialEntries ??= []); this.report.contacts ??= []; this.report.specialItems ??= []; this.normalizeMaterialConnections(); refreshCompleteness(this.report); this.baseline = structuredClone(this.report); if (persisted && report) this.savedContent = dailyDraftContent(this.report); }
   get hasPendingSave(): boolean { return this.pendingSaves > 0 || this.saveFailed || dailyDraftContent(this.report) !== (this.savedContent ?? dailyDraftContent(this.baseline)); }
   update(mutator: () => void): void { mutator(); refreshCompleteness(this.report); if (dailyDraftContent(this.report) === (this.savedContent ?? dailyDraftContent(this.baseline)) && !this.pendingSaves && !this.saveFailed) return; this.report.updatedAt = timestamp(); this.onSaveState?.('saving'); void this.flush().catch(() => undefined); }
   replaceReport(report: DailyReportV3): void { this.report = report; refreshCompleteness(this.report); this.baseline = structuredClone(report); this.savedContent = undefined; this.saveFailed = false; }
   mergeRemote(report: DailyReportV3): void { this.report = mergeEditorIntent(report, this.baseline, this.report); this.baseline = structuredClone(report); this.savedContent = dailyDraftContent(report); }
-  async flush(): Promise<void> {
-    if (this.queued) return this.queued;
-    if (!this.pendingSaves && !this.saveFailed && this.savedContent === dailyDraftContent(this.report)) return;
+  // Editor changes are staged on the submitted copy. A rejected save must not leave
+  // a discarded entry in the live draft for an unrelated autosave to pick up.
+  async flush(edit?: (draft: DailyReportV3) => void): Promise<void> {
+    if (!edit && this.queued) return this.queued;
+    if (!edit && !this.pendingSaves && !this.saveFailed && this.savedContent === dailyDraftContent(this.report)) return;
     this.pendingSaves += 1;
     const run = async () => {
-      this.queued = undefined;
+      if (this.queued === next) this.queued = undefined;
       try {
-        if (!this.saveFailed && this.savedContent === dailyDraftContent(this.report)) return;
+        if (!edit && !this.saveFailed && this.savedContent === dailyDraftContent(this.report)) return;
         this.onSaveState?.('saving');
         const submitted = structuredClone(this.report);
-        const saved = await saveDailyDraft(submitted, this.baseline);
+        const candidate = edit ? structuredClone(submitted) : submitted;
+        edit?.(candidate);
+        const saved = await saveDailyDraft(candidate, this.baseline);
         this.report = mergeEditorIntent(saved, submitted, this.report);
         this.baseline = structuredClone(saved);
         this.savedContent = dailyDraftContent(saved); this.saveFailed = false;

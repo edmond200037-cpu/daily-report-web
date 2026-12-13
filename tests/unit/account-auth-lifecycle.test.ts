@@ -123,11 +123,11 @@ describe('帳號登出生命週期', () => {
     expect(appState.accountMembers).toEqual([]); expect(appState.accountActiveSiteId).toBeNull();
     expect(appState.daily.report.siteNameSnapshot).toBe('本機草稿');
   });
-  // SDK 已清 session 卻回傳錯誤時，分區切換提早中止，畫面仍留在共用草稿。
-  it.fails('SDK 已清 session 卻回錯時，登出仍應切回本機草稿', async () => {
+  it('SDK 已清 session 卻回錯時，登出仍應切回本機草稿', async () => {
     auth.signOut.mockImplementationOnce(async () => { auth.session = null; return { error: new Error('remote signout failed after local clear') }; });
     await clickSignOut();
     expect(appState.accountActionBusy).toBe(false);
+    expect(appState.accountError).toContain('遠端登出未確認');
     expect(appState.accountAuth.user).toBeNull();
     expect(appState.daily.report.siteNameSnapshot).toBe('本機草稿');
   });

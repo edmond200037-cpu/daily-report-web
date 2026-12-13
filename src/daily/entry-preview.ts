@@ -1,6 +1,6 @@
 import type { DailyReportV3, MaterialEntry, WorkItem } from '../domain/daily';
 import { formatDailyReport } from './daily-formatter';
-import { appendContactTask, applyContactPlannedDate, type ContactEditorDraft } from './entry-workflow';
+import { materialForReport, contactForReport, appendContactTask, applyContactPlannedDate, type ContactEditorDraft } from './entry-workflow';
 import { splitWorkInput } from './input-workflow';
 
 function emptyPreview(report: DailyReportV3): DailyReportV3 {
@@ -35,7 +35,7 @@ export function previewMaterialEntry(report: DailyReportV3, entry: MaterialEntry
     if (!trade) return '';
     preview.tradeSections = [{ ...trade, status: 'complete' }];
   }
-  preview.standaloneMaterialEntries = [entry];
+  preview.standaloneMaterialEntries = [materialForReport(report, entry)];
   return formatDailyReport(preview);
 }
 
@@ -43,7 +43,7 @@ export function previewContactEntry(report: DailyReportV3, editor: ContactEditor
   const draft = structuredClone(editor);
   appendContactTask(draft);
   applyContactPlannedDate(draft);
-  const output = formatDailyReport({ ...emptyPreview(report), contacts: [draft.value] });
+  const output = formatDailyReport({ ...emptyPreview(report), contacts: [contactForReport(draft.value)] });
   // A single contact has exactly one block heading and starts with the first list marker.
   return output.replace(/^-----------\n聯絡事項：\n1\./, '');
 }

@@ -14,8 +14,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
     const scenario = scenarios.find((item) => item.id === 'standard')!;
+    const dates = datesFor(process.env.DAILY_E2E_DATE!);
+    await page.clock.setFixedTime(new Date(dates.fixedTime));
     await page.goto('/#daily');
-    await new DailyUI(page, new Metrics(page, info)).fill(scenario, datesFor(process.env.DAILY_E2E_DATE!));
+    await new DailyUI(page, new Metrics(page, info)).fill(scenario, dates);
     for (const name of ['複製日報文字', '定稿並複製（草稿保留）']) {
       const button = page.getByRole('button', { name, exact: true });
       await expect(button).toBeInViewport({ ratio: 1 });

@@ -1,4 +1,5 @@
-import type { ContactItem } from '../domain/daily';
+import { cleanText } from '../format/normalization';
+import { timestamp, type DailyReportV3, type MaterialEntry, type ContactItem } from '../domain/daily';
 import { assertSafePayload, assertRenderablePayload } from '../sync/payload-safety';
 
 export interface ContactEditorDraft {
@@ -113,4 +114,43 @@ export function applyContactPlannedDate(editor: ContactEditorDraft): void {
       item.updatedAt = new Date().toISOString();
     }
   }
+}
+
+/** Normalize editor text identically for preview and submission, without changing editor state. */
+export function materialForReport(report: DailyReportV3, entry: MaterialEntry): MaterialEntry {
+  const linked = entry.entryType === 'independent' && report.tradeSections.some((trade) => trade.id === entry.connectedTradeSectionId);
+  return {
+    ...entry, entryType: entry.entryType ?? 'normal', connectedTradeSectionId: linked ? entry.connectedTradeSectionId : null,
+    materialTypeSnapshot: cleanText(entry.materialTypeSnapshot), itemName: cleanText(entry.itemName),
+    supplierNameSnapshot: cleanText(entry.supplierNameSnapshot), quantity: entry.quantity.trim(),
+    unit: cleanText(entry.unit), specification: cleanText(entry.specification), note: entry.note.trim(),
+  };
+}
+
+export function contactForReport(contact: ContactItem): ContactItem {
+  const items = contact.items.filter((item) => item.content.trim())
+    .map((item, sortOrder) => ({ ...item, content: cleanText(item.content), sortOrder }));
+  return { ...contact, tradeNameSnapshot: cleanText(contact.tradeNameSnapshot), vendorNameSnapshot: cleanText(contact.vendorNameSnapshot), items };
+}
+
+/** Apply only to the submitted copy held by DailyController.flush. */
+export function applyMaterialEntry(report: DailyReportV3, entry: MaterialEntry): void {
+  const rows = report.standaloneMaterialEntries;
+  const index = rows.findIndex((row) => row.id === entry.id);
+  const stamp = timestamp();
+  const saved = { ...materialForReport(report, entry), createdAt: entry.createdAt || stamp, updatedAt: stamp };
+  if (index < 0) rows.push({ ...saved, sortOrder: rows.length });
+  else rows[index] = { ...saved, sortOrder: index };
+  report.updatedAt = stamp;
+}
+
+export function applyContactEntry(report: DailyReportV3, contact: ContactItem): void {
+  const stamp = timestamp();
+  const items = contact.items.map((item) => ({ ...item, updatedAt: stamp, createdAt: item.createdAt || stamp }));
+  const saved = { ...contact, items, updatedAt: stamp, createdAt: contact.createdAt || stamp };
+  const index = report.contacts.findIndex((row) => row.id === saved.id);
+  if (index < 0) report.contacts.push(saved);
+  else report.contacts[index] = saved;
+  report.contacts.forEach((row, i) => row.sortOrder = i);
+  report.updatedAt = stamp;
 }

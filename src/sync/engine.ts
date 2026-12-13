@@ -4,10 +4,10 @@ import { loadActiveSharedScope } from './context';
 import type { DailyReportV3 } from '../domain/daily';
 import type { SharedScope } from '../domain/shared';
 import { getSupabaseClient } from '../data/remote/supabase-client';
-import { openDatabase, transactionDone } from '../data/db.js';
+import { request, openDatabase, transactionDone } from '../data/db.js';
 import { SHARED_MEMORY_STORES, memoryPayloadHash, type MemoryPartition, type MemorySnapshotPayload } from '../data/memory-partition';
 import { waterPayloadHash, type WaterPartition, type WaterSnapshotPayload } from '../data/water-partition';
-import { listAllOperations, listReadyOperations, markOperationFailed, markOperationSending } from './outbox';
+import { dailyOperationDate, listAllOperations, listReadyOperations, markOperationFailed, markOperationSending } from './outbox';
 import type { SyncConflict, SyncCursor, SyncOperation } from './types';
 import { applyFieldMutations, buildFieldMutations, mergeLegacyDailyWorkItems, type FieldMutation } from './field-mutations';
 import { memoryEntryStore, type RemoteMemoryEntry } from './memory-entries';
@@ -24,7 +24,6 @@ export interface SyncRunResult {
   conflicts: number; failed: number; pullError?: string;
 }
 
-const request = <T>(value: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => { value.onsuccess = () => resolve(value.result); value.onerror = () => reject(value.error); });
 async function loadDailyTombstones(scope: SharedScope): Promise<ReadonlySet<string> | null> {
   const { data, error } = await getSupabaseClient().from('collaboration_tombstones')
     .select('collection,entity_id,parent_id').eq('site_id', scope.siteId).eq('document_kind', 'daily');
@@ -176,12 +175,6 @@ async function loadCursor(scope: SharedScope): Promise<number> {
 }
 
 const hasDraftContent = (draft: DailyReportV3): boolean => Boolean(draft.siteNameSnapshot.trim() || draft.tradeSections.length || draft.standaloneMaterialEntries.length || draft.contacts.length || draft.specialItems.length);
-
-const dailyOperationDate = (operation: SyncOperation): string | undefined => operation.entity === 'daily-patch'
-  ? (operation.payload as { reportDate?: string }).reportDate
-  : operation.entity === 'daily-draft'
-    ? (operation.payload as DailyReportV3 | undefined)?.date
-    : undefined;
 
 const matchingDailyOperations = (queue: SyncOperation[], scope: SharedScope, reportDate: string): SyncOperation[] => queue
   .filter((row) => row.userId === scope.userId && row.siteId === scope.siteId && (row.entity === 'daily-draft' || row.entity === 'daily-patch') && row.status !== 'blocked' && !(row.entity === 'daily-draft' && row.status === 'conflict') && dailyOperationDate(row) === reportDate)
@@ -435,11 +428,8 @@ async function runSyncOnceUnlocked(scope: SharedScope, manual: boolean): Promise
   // Reconcile the cloud document before sending local field changes.
   const unresolvedMemory = new Set((await listAllOperations(scope)).filter((row) => row.entity === 'memory-entry').map((row) => row.entityId));
   for (const captured of await listReadyOperations(scope, new Date(), manual)) {
-    const pending = (await listAllOperations(scope)).find((row) => row.id === captured.id);
-    if (!pending) continue;
-    if (pending.entity === 'memory') continue; // Preserve old snapshot operations for manual recovery.
-    if (pending.dependsOnEntityIds?.some((id) => unresolvedMemory.has(id))) continue;
-    const operation = await markOperationSending(pending);
+    const operation = await markOperationSending(captured, unresolvedMemory, manual);
+    if (!operation) continue;
     try {
       const result = await pushOperation(operation);
       if (!result || typeof result.entity_id !== 'string' || !Number.isSafeInteger(result.revision) || result.revision < 0) throw new Error('同步回應格式異常；保留本機操作。');

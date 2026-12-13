@@ -7,7 +7,7 @@ import { DailyReview } from '../../src/app/react-daily';
 import { DailyInputs } from '../../src/app/react-daily-inputs';
 import { createTrade, createWorkItem } from '../../src/domain/daily';
 import { formatSafetyCardReport } from '../../src/daily/safety-card-formatter';
-import { handleDailyAction } from '../../src/daily/views/daily-events';
+import { copySafetyCard, focusTrade } from '../../src/daily/views/daily-events';
 import { finalizeDailyReport } from '../../src/data/daily-repository';
 import { commitInputMemories } from '../../src/daily/views/daily-entry';
 
@@ -48,7 +48,6 @@ function setup(value = '2') {
 }
 const renderReview = () => renderToStaticMarkup(<DailyReview />);
 const copy = () => controls.buttons.get('複製職安卡');
-const command = () => ({ dataset: { dailyAction: 'copy-safety-card' } }) as unknown as HTMLElement;
 
 beforeEach(() => {
   controls.inputs.clear(); controls.buttons.clear();
@@ -130,8 +129,7 @@ describe('職安卡填寫與複製介面', () => {
     setup();
     const before = structuredClone(appState.daily.report);
     const flush = vi.spyOn(appState.daily, 'flush');
-    const button = command();
-    await handleDailyAction(button, button);
+    await copySafetyCard();
     expect(navigator.clipboard.writeText).toHaveBeenCalledExactlyOnceWith(formatSafetyCardReport(before));
     expect(appState.dailyCopyFeedback).toBe('已複製職安卡。');
     expect(appState.daily.report).toEqual(before);
@@ -141,7 +139,7 @@ describe('職安卡填寫與複製介面', () => {
 
   it.each(['', '4'])('動作層也拒絕空白或錯誤值 %s', async (value) => {
     setup(value);
-    const button = command(); await handleDailyAction(button, button);
+    await copySafetyCard();
     expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
   });
 
@@ -154,8 +152,7 @@ describe('職安卡填寫與複製介面', () => {
     Object.assign(app, { querySelector });
     vi.stubGlobal('CSS', { escape: (value: string) => value });
     vi.stubGlobal('document', { activeElement: input });
-    const button = { dataset: { dailyAction: 'fix-entry', id: trade.id, field: 'safetyCardHolders' } } as unknown as HTMLElement;
-    await handleDailyAction(button, button);
+    await focusTrade(trade.id, 'safetyCardHolders');
     expect(appState.daily.expandedId).toBe(trade.id);
     expect(querySelector).toHaveBeenCalledWith(`[data-trade-editor="${trade.id}"] [data-daily-field="safetyCardHolders"]`);
     expect(input.focus).toHaveBeenCalled();

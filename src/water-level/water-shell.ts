@@ -1,11 +1,10 @@
 import { createElement } from 'react';
 import { loadActiveSharedScope } from '../sync/context';
-import { appState, type AppRoute, app, waterEditors, type WaterController, settingsState } from '../app/state';
+import { appState, app, waterEditors, type WaterController } from '../app/state';
 import { refreshDailySyncStatus } from '../app/sync-runtime';
 import { mountContent } from '../app/react-content';
 import { WaterPage } from '../app/react-water';
-import { parseRoute } from '../main';
-export async function mountWater(_route: Extract<AppRoute, { module: 'water-level' }>, token: number): Promise<void> {
+export async function mountWater(token: number): Promise<void> {
   const module = await import('./controller.js');
   if (token !== appState.renderToken) return;
   const scope = await loadActiveSharedScope();
@@ -20,11 +19,4 @@ export async function mountWater(_route: Extract<AppRoute, { module: 'water-leve
   if (token !== appState.renderToken) return;
   appState.water = controller;
   mountContent(createElement(WaterPage));
-}
-export function bindWaterInputEvents(): void {
-  app.addEventListener('input', (event) => {
-    const target = event.target as HTMLInputElement;
-    const route = parseRoute(location.hash);
-    if (route.module === 'daily' && route.page === 'settings' && target.closest('[data-settings-form]')) settingsState.dirty = true;
-  });
 }

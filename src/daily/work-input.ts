@@ -40,6 +40,11 @@ export function subscribeWorkDrafts(listener: () => void): () => void {
 }
 export function workDraft(id: string): string { return drafts.get(id) ?? ''; }
 function notifyWorkDrafts(): void { for (const listener of draftListeners) listener(); }
+export function setWorkDraft(id: string, text: string): void {
+  if (text) drafts.set(id, text);
+  else drafts.delete(id);
+  notifyWorkDrafts();
+}
 export function snapshotWorkDrafts(): Array<[string, string]> { return [...drafts]; }
 export function restoreWorkDrafts(values: Array<[string, string]>): void { drafts.clear(); for (const [id, text] of values) drafts.set(id, text); notifyWorkDrafts(); }
 export function consumeWorkDrafts(): Array<[string, string]> { const result = [...drafts]; drafts.clear(); notifyWorkDrafts(); return result; }

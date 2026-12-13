@@ -1,6 +1,6 @@
 import type { DailyReportV3 } from '../domain/daily';
 import type { SharedScope } from '../domain/shared';
-import { openDatabase, transactionDone } from '../data/db.js';
+import { request, openDatabase, transactionDone } from '../data/db.js';
 import { getSupabaseClient } from '../data/remote/supabase-client';
 import { emptyMemoryPayload, memoryPayloadHash, SHARED_MEMORY_STORES, type MemoryPartition, type MemorySnapshotPayload } from '../data/memory-partition';
 import { waterPayloadHash, type WaterPartition, type WaterSnapshotPayload } from '../data/water-partition';
@@ -8,7 +8,6 @@ import { buildSyncOperation } from './outbox';
 import { memoryEntryStore, memoryIdentity, snapshotMemoryEntries, type MemoryEntryPayload, type RemoteMemoryEntry } from './memory-entries';
 import type { SyncOperation } from './types';
 
-const request = <T>(value: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => { value.onsuccess = () => resolve(value.result); value.onerror = () => reject(value.error); });
 const rank = (kind: MemoryEntryPayload['kind']): number => ['vendor', 'task', 'material-item'].includes(kind) ? 1 : 0;
 const active = (row: RemoteMemoryEntry): boolean => !row.deleted_at;
 const problemMemory = (row: SyncOperation): boolean => row.entity === 'memory-entry' && row.status === 'blocked' && (row.lastErrorCode === '23503' || row.lastErrorCode === '23505');

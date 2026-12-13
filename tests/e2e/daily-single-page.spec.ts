@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { closeDailySettings, openDailySettings, pickWorkMenu } from './helpers/daily-ui';
+import { closeDailySettings, openDailySettings, openWorkDetails } from './helpers/daily-ui';
 
 const action = (page: Page, name: string) =>
   page.locator(`[data-daily-action="${name}"]:visible`);
@@ -34,7 +34,7 @@ const values = (page: Page) =>
   page
     .locator('[data-inline-work]')
     .evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
-async function swipeTrade(_page: Page, trade: Locator) {
+async function swipeDelete(trade: Locator) {
   const row = trade.locator('xpath=ancestor-or-self::li[1]');
   await row.scrollIntoViewIfNeeded();
   const r = (await row.boundingBox())!;
@@ -209,7 +209,7 @@ for (const width of [360, 390, 430]) {
     expect((await trade.boundingBox())!.height).toBeLessThanOrEqual(450);
     await expect(trade).not.toContainText('取消新增');
     await addWork(page, '鋼筋綁紮');
-    await pickWorkMenu(page, '位置、樓層與備註');
+    await openWorkDetails(page);
     const start = page.getByRole('textbox', { name: '起始樓層' });
     await start.fill('3F');
     const location = page.getByRole('combobox', { name: '位置', exact: true });
@@ -227,7 +227,7 @@ for (const width of [360, 390, 430]) {
       .getByRole('button', { name: '完成，返回工項', exact: true })
       .click();
     await expect(start).not.toBeVisible();
-    await pickWorkMenu(page, '位置、樓層與備註');
+    await openWorkDetails(page);
     await expect(start).toHaveValue('3FL');
     await expect(
       page.getByRole('textbox', { name: '備註', exact: true }),
@@ -301,7 +301,7 @@ for (const trigger of ['click', 'Enter'])
     await expect(vendor).toBeFocused();
     await vendor.fill('復原廠商');
     await closeSheet(page);
-    await swipeTrade(page, trade);
+    await swipeDelete(trade);
     await expect(trade).toHaveCount(0);
     await page.getByRole('button', { name: '復原', exact: true }).click();
     await expect(page.locator(`[data-trade="${id}"]`)).toContainText(
@@ -353,28 +353,34 @@ test('Work grip drag sorting and rollback', async ({ page }, info) => {
   await page.reload();
   await action(page, 'toggle-trade').click();
   await expect.poll(() => values(page)).toEqual(['Work B', 'Work C', 'Work A']);
-  await page.evaluate(async () => {
-    const p = '/src/app/state.ts';
-    const { appState } = await import(/* @vite-ignore */ p);
-    const original = appState.daily.flush.bind(appState.daily);
-    let fail = true;
-    appState.daily.flush = async () => {
-      if (fail) {
-        fail = false;
-        throw Error('測試儲存失敗');
+  // Both the autosave and explicit flush await one queued transaction. Fail that write,
+  // not just the first caller, and verify that the database also retains the previous order.
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const result = original.apply(this, args);
+      if (this.name === 'draft_partitions') {
+        IDBObjectStore.prototype.put = original;
+        this.transaction.abort();
       }
-      return original();
+      return result;
     };
   });
-  page.once('dialog', async (d) => {
-    expect(d.message()).toContain('已恢復原順序');
-    await d.accept();
-  });
+  const failure = page.waitForEvent('dialog');
   const next = await begin();
   const last = (await rows(page).last().boundingBox())!;
   await page.mouse.move(next.x, last.y + last.height - 2, { steps: 8 });
   await page.mouse.up();
+  const alert = await failure;
+  expect(alert.message()).toContain('已恢復原順序');
+  await alert.accept();
   await expect.poll(() => values(page)).toEqual(['Work B', 'Work C', 'Work A']);
+  const saved = await page.evaluate(async () => {
+    const path = '/src/data/db.js';
+    const { get } = await import(/* @vite-ignore */ path);
+    return (await get('live_report_draft', 'current')).tradeSections[0].workItems.map((item: { taskTextSnapshot: string }) => item.taskTextSnapshot);
+  });
+  expect(saved).toEqual(['Work B', 'Work C', 'Work A']);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -382,26 +388,23 @@ test('Work grip drag sorting and rollback', async ({ page }, info) => {
   ).toBe(true);
   await page.screenshot({ path: info.outputPath('reorder.png') });
 });
-test('點按工項握把開選單，不進入排序模式', async ({ page }) => {
+test('點按工項握把切換詳細欄位，左滑刪除可復原', async ({ page }) => {
   await page.goto('/#daily');
-  await addTrade(page, '握把選單');
+  await addTrade(page, '握把詳細');
   await addWork(page, '工項甲');
   await addWork(page, '工項乙');
   await expect(page.getByRole('button', { name: '工項選項' })).toHaveCount(0);
   await grip(rows(page).first()).click();
-  await expect(page.getByRole('menuitem', { name: '位置、樓層與備註', exact: true })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: '刪除工項', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '起始樓層' })).toBeVisible();
+  await expect(rows(page).last().locator('[data-work-details]')).toHaveCount(0);
   await expect(grip(rows(page).first())).toHaveAttribute('aria-pressed', 'false');
   const intersects = (x: DOMRect, y: DOMRect) =>
     x.left < y.right && x.right > y.left && x.top < y.bottom && x.bottom > y.top;
   const rect = (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
-  const menu = await rect(page.getByRole('menu'));
-  for (const handle of await rows(page).locator('[data-astryx-list-reorder]').all())
-    expect(intersects(menu, await rect(handle))).toBe(false);
-  await page.getByRole('menuitem', { name: '位置、樓層與備註', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: '起始樓層' })).toBeVisible();
   await grip(rows(page).first()).click();
-  await page.getByRole('menuitem', { name: '刪除工項', exact: true }).click();
+  await expect(page.locator('[data-work-details]')).toHaveCount(0);
+  await swipeDelete(rows(page).first());
+  await expect.poll(() => values(page)).toEqual(['工項乙']);
   const toast = page.getByRole('button', { name: '復原', exact: true });
   await expect(toast).toBeVisible();
   const finish = action(page, 'finish-entry');
@@ -416,25 +419,25 @@ test('點按工項握把開選單，不進入排序模式', async ({ page }) => 
 });
 test.describe('觸控裝置', () => {
   test.use({ hasTouch: true, isMobile: true });
-  test('工項選單項目觸控高度至少 44px', async ({ page }) => {
+  test('輕觸工項握把展開與收合，握把與操作高度至少 44px', async ({ page }) => {
     await page.goto('/#daily');
-    await addTrade(page, '觸控選單');
+    await addTrade(page, '觸控測試');
     await addWork(page, '工項甲');
-    const sheet = page.getByRole('dialog', { name: '工項功能' });
-    for (const name of ['位置、樓層與備註', '刪除工項']) {
-      await grip(rows(page).first()).tap();
-      await expect(sheet).toBeVisible();
-      await expect(page.getByText('工項 功能表')).toHaveCount(0);
-      const button = sheet.getByRole('button', { name, exact: true });
-      // Wait for the slide-in animation to finish before measuring.
-      let box = (await button.boundingBox())!;
-      await expect.poll(async () => { const next = (await button.boundingBox())!; const settled = next.y === box.y; box = next; return settled; }).toBe(true);
-      expect(box.height).toBeGreaterThanOrEqual(44);
-      await page.touchscreen.tap(box.x + box.width / 2, box.y + 3);
-      await expect(sheet).toHaveCount(0);
-      if (name === '刪除工項') await expect(page.getByRole('region', { name: '通知' }).getByText('已刪除工項')).toBeVisible();
-      else await expect(page.getByRole('textbox', { name: '起始樓層' })).toBeVisible();
+    const handle = grip(rows(page).first());
+    await expect(handle).toBeVisible();
+    const box = (await handle.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + 3);
+    const detail = page.locator('[data-work-details]');
+    await expect(detail).toBeVisible();
+    for (const name of ['移除位置與備註', '完成，返回工項']) {
+      const button = detail.getByRole('button', { name, exact: true });
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
+    await handle.tap();
+    await expect(detail).toHaveCount(0);
+    await expect.poll(() => values(page)).toEqual(['工項甲']);
   });
 });
 test('鍵盤握把排序與聯絡工項排序', async ({ page }) => {

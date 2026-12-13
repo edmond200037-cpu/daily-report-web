@@ -1,18 +1,18 @@
 import { notifyAction } from '../../app/react-confirm';
 import { renderApp } from '../../main';
 import { app, appState } from '../../app/state';
-import { normalizeSearch } from '../../app/shell';
-import { scheduleBackgroundSync } from '../../app/sync-runtime';
-import { saveMaterialEntry, listMaterialTypes, listMaterialMemory, saveContactEntry, finalizeDailyReport } from '../../data/daily-repository';
+import { normalizeName } from '../../format/normalization';
+import { notifyReact } from '../../app/react-store';
+import { scheduleBackgroundSync, isReadOnlySite } from '../../app/sync-runtime';
+import { finalizeDailyReport } from '../../data/daily-repository';
 import { formatDailyReport } from '../daily-formatter';
 import { formatSafetyCardReport, safetyCardIssues } from '../safety-card-formatter';
 import { validateTrade, validateDailyForFinalization } from '../daily-validator';
-import { applyContactPlannedDate } from '../entry-workflow';
+import { applyContactPlannedDate, applyMaterialEntry, contactForReport, applyContactEntry } from '../entry-workflow';
 import { updateDailySaveStatus } from './daily-view';
 import { materialValidation } from './material-view';
 import { appendPendingContactTask } from './contact-view';
 import { persistEntryDraft, showEntrySaveError, commitInputMemories, capturePendingWork } from './daily-entry';
-import { escapeHtml } from '../../shared/html';
 
 /** The field may sit in a bottom sheet that is still opening, so retry a few frames until it takes focus; then leave focus alone. */
 export function scrollAndFocus(selector: string, frames = 15): void {
@@ -22,67 +22,153 @@ export function scrollAndFocus(selector: string, frames = 15): void {
   if (frames > 0 && document.activeElement !== input) requestAnimationFrame(() => scrollAndFocus(selector, frames - 1));
 }
 
-export async function handleDailyAction(_target: HTMLElement, actionElement: HTMLElement): Promise<void> {
-  const action = actionElement.dataset.dailyAction!;
-  const button = actionElement;
-  if (action === 'fix-entry') { appState.dailyPreviewOpen = false; appState.daily.expandedId = actionElement.dataset.id!; appState.dailyPreviewOpen = false; await renderApp(); const trade = appState.daily.trade(appState.daily.expandedId)!; const issue = validateTrade(trade, appState.daily.linkedMaterialEntries(trade.id))[0]?.field; const name = actionElement.dataset.field === 'safetyCardHolders' ? 'safetyCardHolders' : issue === 'vendor' ? 'vendorNameSnapshot' : issue === 'workerCount' ? 'workerCount' : issue === 'trade' ? 'tradeNameSnapshot' : ''; const selector = name ? `[data-trade-editor="${CSS.escape(trade.id)}"] [data-daily-field="${name}"]` : `[data-continuous-work="${CSS.escape(trade.id)}"]`; scrollAndFocus(selector); return; }
-  if (action === 'save-material' && appState.materialEditor) { const errors = materialValidation(appState.materialEditor.value); if (errors.length) { appState.materialEditor.errors = errors; await renderApp(); app.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); return; } try { const entry = { ...appState.materialEditor.value, id: appState.materialEditor.originalId ?? '' }; const saved = await saveMaterialEntry(appState.daily.report, entry); appState.daily.report = saved.report; await appState.daily.flush(); await commitInputMemories(); appState.materialTypes = await listMaterialTypes(); appState.materialMemory = await listMaterialMemory(); appState.materialEditor = null; await renderApp(); } catch (error) { await notifyAction(error instanceof Error ? error.message : '儲存進料失敗，已保留草稿。'); } return; }
-  if ((action === 'save-contact' || action === 'save-contact-next') && appState.contactEditor) { if (appState.entryComposing || appState.contactSearchComposing) return; if (appState.contactEditor.taskDetails?.trim() && !appState.contactEditor.taskQuery.trim()) { await notifyAction('請輸入數量／規格所屬的工作內容，再完成這筆。'); app.querySelector<HTMLInputElement>('#contact-task')?.focus(); return; } appendPendingContactTask(); applyContactPlannedDate(appState.contactEditor); const value = appState.contactEditor.value; const items = value.items.map((item) => ({ ...item, content: item.content.trim() })).filter((item) => item.content); const duplicate = new Set<string>(); const duplicateFound = items.some((item) => { const key = normalizeSearch(item.content); if (duplicate.has(key)) return true; duplicate.add(key); return false; }); const errors = !value.tradeNameSnapshot.trim() ? ['請選擇工種。'] : !value.vendorNameSnapshot.trim() ? ['請選擇廠商。'] : !items.length ? ['請至少加入一個施工項目。'] : duplicateFound ? ['同一筆聯絡事項不可重複施工項目。'] : []; if (errors.length) { appState.contactEditor.errors = errors; appState.activeContactSearch = null; await renderApp(); app.querySelector<HTMLInputElement>(!value.tradeNameSnapshot.trim() ? '#contact-trade' : !value.vendorNameSnapshot.trim() ? '#contact-vendor' : '#contact-task')?.focus(); return; } try { app.inert = true; appState.lastContactDate = appState.contactEditor.plannedDate ?? ''; const saved = await saveContactEntry(appState.daily.report, { ...value, id: appState.contactEditor.originalId ?? appState.contactEditor.id, items }); appState.daily.report = saved.report; await appState.daily.flush(); appState.activeContactSearch = null; appState.contactEditor = null; persistEntryDraft(); if (action === 'save-contact-next') { appState.justAddedEntry = null; appState.entryKind = 'contacts'; appState.tradePickerOpen = true; appState.tradePickerSearch = ''; } await renderApp(); void commitInputMemories(false).catch(showEntrySaveError); } catch (error) { await notifyAction(error instanceof Error ? error.message : '儲存聯絡事項失敗，已保留草稿。'); } finally { app.inert = false; } return; }
-  if (action === 'finish-entry' || action === 'next-entry') {
-    if (appState.entryComposing || appState.dateSwitching) return;
-    const trade = appState.daily.trade(actionElement.dataset.id!); if (!trade) return;
-    capturePendingWork();
-    const issues = appState.daily.complete(trade.id);
-    try { await appState.daily.flush(); persistEntryDraft(); } catch (error) { appState.daily.expandedId = trade.id; showEntrySaveError(error); return; }
-    if (issues.length) {
-      await renderApp();
-      await notifyAction(`尚未完成：\n${issues.join('\n')}`);
-      const field = validateTrade(trade, appState.daily.linkedMaterialEntries(trade.id))[0]?.field;
-      const name = field === 'vendor' ? 'vendorNameSnapshot' : field === 'workerCount' ? 'workerCount' : field === 'trade' ? 'tradeNameSnapshot' : '';
-      app.querySelector<HTMLInputElement>(name ? `[data-trade-editor="${escapeHtml(trade.id)}"] [data-daily-field="${name}"]` : `[data-continuous-work="${escapeHtml(trade.id)}"]`)?.focus();
-      return;
-    }
-    if (action === 'next-entry') { appState.justAddedEntry = null; appState.entryKind = 'engineering'; appState.tradePickerOpen = true; appState.tradePickerSearch = ''; }
+const switching = () => appState.workspaceSwitching || appState.dateSwitching;
+const cannotEdit = () => switching() || isReadOnlySite();
+
+function tradeFieldSelector(id: string, field?: 'safetyCardHolders'): string {
+  const trade = appState.daily.trade(id)!;
+  const issue = validateTrade(trade, appState.daily.linkedMaterialEntries(id))[0]?.field;
+  const name = field ?? (issue === 'vendor' ? 'vendorNameSnapshot' : issue === 'workerCount' ? 'workerCount' : issue === 'trade' ? 'tradeNameSnapshot' : '');
+  return name ? `[data-trade-editor="${CSS.escape(trade.id)}"] [data-daily-field="${name}"]` : `[data-continuous-work="${CSS.escape(trade.id)}"]`;
+}
+
+export async function focusTrade(id: string, field?: 'safetyCardHolders'): Promise<HTMLElement | null> {
+  if (!appState.daily.trade(id)) return null;
+  appState.daily.expandedId = id;
+  await renderApp();
+  if (!appState.daily.trade(id)) return null;
+  const selector = tradeFieldSelector(id, field);
+  scrollAndFocus(selector);
+  return app.querySelector<HTMLElement>(selector);
+}
+
+export async function finishTrade(id: string): Promise<void> {
+  if (cannotEdit() || appState.entryComposing || !appState.daily.trade(id)) return;
+  capturePendingWork();
+  const issues = appState.daily.complete(id);
+  try {
+    await appState.daily.flush();
+    persistEntryDraft();
+  } catch (error) {
+    appState.daily.expandedId = id;
+    showEntrySaveError(error);
+    return;
+  }
+  await renderApp();
+  if (issues.length) {
+    await notifyAction('尚未完成：\n' + issues.join('\n'));
+    if (appState.daily.trade(id)) app.querySelector<HTMLInputElement>(tradeFieldSelector(id))?.focus();
+    return;
+  }
+  void commitInputMemories(false).catch(showEntrySaveError);
+}
+
+export async function saveMaterial(): Promise<void> {
+  const editor = appState.materialEditor;
+  if (cannotEdit() || !editor) return;
+  const errors = materialValidation(editor.value);
+  if (errors.length) {
+    editor.errors = errors;
+    await renderApp();
+    app.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    return;
+  }
+  try {
+    // Reuse the draft UUID if persistence fails and the user retries.
+    const id = editor.originalId ?? editor.id.replace(/^draft:/, '');
+    const entry = { ...editor.value, id };
+    await appState.daily.flush((draft) => applyMaterialEntry(draft, entry));
+    if (editor === appState.materialEditor) appState.materialEditor = null;
+    await renderApp();
+    void commitInputMemories().catch(showEntrySaveError);
+  } catch (error) { await notifyAction(error instanceof Error ? error.message : '儲存進料失敗，已保留草稿。'); }
+}
+
+export async function saveContact(): Promise<void> {
+  const editor = appState.contactEditor;
+  if (cannotEdit() || !editor || appState.entryComposing || appState.contactSearchComposing) return;
+  if (editor.taskDetails?.trim() && !editor.taskQuery.trim()) {
+    await notifyAction('請輸入數量／規格所屬的工作內容，再完成這筆。');
+    app.querySelector<HTMLInputElement>('#contact-task')?.focus();
+    return;
+  }
+  appendPendingContactTask();
+  applyContactPlannedDate(editor);
+  const contact = contactForReport(editor.value);
+  const { tradeNameSnapshot, vendorNameSnapshot, items } = contact;
+  const error = !tradeNameSnapshot ? '請選擇工種。'
+    : !vendorNameSnapshot ? '請選擇廠商。'
+    : !items.length ? '請至少加入一個施工項目。'
+    : new Set(items.map((item) => normalizeName(item.content))).size !== items.length ? '同一筆聯絡事項不可重複施工項目。' : '';
+  if (error) {
+    editor.errors = [error];
+    appState.activeContactSearch = null;
+    await renderApp();
+    app.querySelector<HTMLInputElement>(!tradeNameSnapshot ? '#contact-trade' : !vendorNameSnapshot ? '#contact-vendor' : '#contact-task')?.focus();
+    return;
+  }
+  try {
+    app.inert = true;
+    appState.lastContactDate = editor.plannedDate ?? '';
+    await appState.daily.flush((draft) => applyContactEntry(draft, { ...contact, id: editor.originalId ?? editor.id }));
+    appState.activeContactSearch = null;
+    appState.contactEditor = null;
+    persistEntryDraft();
     await renderApp();
     void commitInputMemories(false).catch(showEntrySaveError);
-    return;
-  }
+  } catch (error) { await notifyAction(error instanceof Error ? error.message : '儲存聯絡事項失敗，已保留草稿。'); }
+  finally { app.inert = false; }
+}
 
-  if (action === 'copy') { if (appState.contactEditor) { await notifyAction('請先完成或取消聯絡草稿。'); return; } await navigator.clipboard.writeText(formatDailyReport(appState.daily.report)); appState.dailyCopyFeedback = '已複製完整日報。'; window.setTimeout(() => { appState.dailyCopyFeedback = ''; void renderApp(); }, 2400); }
-  else if (action === 'copy-safety-card') {
-    if (appState.workspaceSwitching || appState.dateSwitching) return;
-    const report = appState.daily.report;
-    const output = formatSafetyCardReport(report);
-    if (!output || safetyCardIssues(report).some((issue) => issue.kind === 'invalid')) return;
-    await navigator.clipboard.writeText(output);
-    appState.dailyCopyFeedback = '已複製職安卡。';
-    window.setTimeout(() => { appState.dailyCopyFeedback = ''; void renderApp(); }, 2400);
-  }
-  else if (action === 'finalize') {
-    if (appState.contactEditor) { await notifyAction('請先完成或取消聯絡草稿，再定稿。'); return; }
-    if (appState.finalizeInFlight) return;
-    appState.finalizeInFlight = true; button.setAttribute('disabled', ''); button.textContent = '本機定稿中…';
+async function copyText(output: string, feedback: string): Promise<void> {
+  await navigator.clipboard.writeText(output);
+  appState.dailyCopyFeedback = feedback;
+  notifyReact();
+  window.setTimeout(() => {
+    if (appState.dailyCopyFeedback === feedback) { appState.dailyCopyFeedback = ''; notifyReact(); }
+  }, 2400);
+}
+
+export async function copyDaily(): Promise<void> {
+  if (switching()) return;
+  if (appState.contactEditor) { await notifyAction('請先完成或取消聯絡草稿。'); return; }
+  await copyText(formatDailyReport(appState.daily.report), '已複製完整日報。');
+}
+
+export async function copySafetyCard(): Promise<void> {
+  if (switching()) return;
+  const report = appState.daily.report;
+  const output = formatSafetyCardReport(report);
+  if (!output || safetyCardIssues(report).some((issue) => issue.kind === 'invalid')) return;
+  await copyText(output, '已複製職安卡。');
+}
+
+export async function finalizeDaily(): Promise<void> {
+  if (cannotEdit() || appState.finalizeInFlight) return;
+  if (appState.contactEditor) { await notifyAction('請先完成或取消聯絡草稿，再定稿。'); return; }
+  appState.finalizeInFlight = true;
+  try {
+    capturePendingWork(); await appState.daily.flush();
+    const issues = validateDailyForFinalization(appState.daily.report);
+    if (issues.length) { await notifyAction('尚未完成：\n' + issues.join('\n')); return; }
+    const epoch = appState.activeSyncEpoch;
+    const submitted = structuredClone(appState.daily.report);
+    const finalized = await finalizeDailyReport(submitted, formatDailyReport(submitted));
+    if (epoch !== appState.activeSyncEpoch) return;
     try {
-      capturePendingWork(); await appState.daily.flush();
-      const issues = validateDailyForFinalization(appState.daily.report);
-      if (issues.length) { await notifyAction('尚未完成：\n' + issues.join('\n')); return; }
-      const finalized = await finalizeDailyReport(appState.daily.report, formatDailyReport(appState.daily.report));
-      appState.daily.report = finalized.retainedDraft;
-      try {
-        await navigator.clipboard.writeText(finalized.outputText);
-        appState.dailyCopyFeedback = finalized.created ? '已在本機定稿並複製；草稿已保留。' : '內容未變，已再次複製。';
-      } catch {
-        appState.dailyCopyFeedback = '本機已定稿，但剪貼簿未允許寫入；請再按「複製」。';
-      }
-      appState.dailyCopyFeedback += ' 記憶與草稿同步於背景處理，定稿快照保存在此裝置。';
-      appState.dailyPreviewOpen = true;
-      void commitInputMemories().then(scheduleBackgroundSync).catch((error) => {
-        appState.dailyCopyFeedback = '本機定稿已保留；記憶更新待重試：' + (error instanceof Error ? error.message : '保存失敗');
-        updateDailySaveStatus();
-      });
-    } catch (error) { await notifyAction(error instanceof Error ? error.message : '定稿失敗，原草稿已保留。'); }
-    finally { appState.finalizeInFlight = false; await renderApp(); }
-    return;
-  }
-
+      await navigator.clipboard.writeText(finalized.outputText);
+      if (epoch !== appState.activeSyncEpoch) return;
+      appState.dailyCopyFeedback = finalized.created ? '已在本機定稿並複製；草稿已保留。' : '內容未變，已再次複製。';
+    } catch {
+      if (epoch !== appState.activeSyncEpoch) return;
+      appState.dailyCopyFeedback = '本機已定稿，但剪貼簿未允許寫入；請再按「複製」。';
+    }
+    appState.dailyCopyFeedback += ' 記憶與草稿同步於背景處理，定稿快照保存在此裝置。';
+    void commitInputMemories(false, submitted).then(scheduleBackgroundSync).catch((error) => {
+      if (epoch !== appState.activeSyncEpoch) return;
+      appState.dailyCopyFeedback = '本機定稿已保留；記憶更新待重試：' + (error instanceof Error ? error.message : '保存失敗');
+      updateDailySaveStatus();
+    });
+  } catch (error) { await notifyAction(error instanceof Error ? error.message : '定稿失敗，原草稿已保留。'); }
+  finally { appState.finalizeInFlight = false; await renderApp(); }
 }

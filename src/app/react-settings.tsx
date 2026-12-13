@@ -46,7 +46,7 @@ function NameForm({ label, row, children }: { label: string; row?: NameRow; chil
   const [building, setBuilding] = useState(row?.buildingRaw ?? '');
   const [start, setStart] = useState(row?.startFloorRaw ?? '');
   const [end, setEnd] = useState(row?.endFloorRaw ?? '');
-  return <form data-settings-form={row ? 'edit' : 'add'}>
+  return <form data-settings-form={row ? 'edit' : 'add'} onInput={() => { settingsState.dirty = true; }}>
     <VStack gap={3}>
       {settingsState.activeSection === 'locations' && <><TextInput label="棟" htmlName="building" size="lg" value={building} onChange={setBuilding} /><Text>這個位置在哪幾層？</Text><TextInput label="起始樓層" htmlName="startFloor" size="lg" value={start} onChange={setStart} /><TextInput label="結束樓層" htmlName="endFloor" size="lg" value={end} onChange={setEnd} /></>}
       <TextInput label={label} htmlName="name" size="lg" value={name} onChange={setName} hasAutoFocus isRequired />

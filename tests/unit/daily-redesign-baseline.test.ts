@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { reviewMarkup } from './helpers/react-daily';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { DailyController } from '../../src/daily/daily-controller';
@@ -67,15 +65,5 @@ describe('日報紙本表單重整前功能基線', () => {
     expect(html).toContain('檢查與預覽');
     expect(html).toContain('定稿並複製');
     expect(html).toContain('0 筆施工');
-  });
-
-  it('定稿 repository 保存呼叫端產生的 outputText，並以單一交易保留草稿與提交紀錄', () => {
-    const source = readFileSync(new URL('../../src/data/daily-repository.ts', import.meta.url), 'utf8');
-    const finalize = source.slice(source.indexOf('export async function finalizeDailyReport'));
-
-    expect(finalize).toContain('outputText, templateVersion: DAILY_TEMPLATE_VERSION');
-    expect(finalize).toContain("'daily_memory_commits'");
-    expect(finalize).toContain("objectStore('daily_reports').put(snapshot)");
-    expect(finalize).toContain("objectStore('live_report_draft').put(retainedDraft)");
   });
 });

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { get, list, openDatabase, put } from '../../src/data/db.js';
-import { createMaterialMemoryItem, createMaterialType, exportMemories, listMaterialMemory, listMaterialTypes, type MaterialMemoryField } from '../../src/data/daily-repository';
+import { createMaterialEntry } from '../../src/domain/daily';
+import { createMaterialMemoryItem, createMaterialType, linkLegacyMaterialTypes, exportMemories, listMaterialMemory, listMaterialTypes, type MaterialMemoryField } from '../../src/data/daily-repository';
 import { persistActiveMemoryPartition } from '../../src/data/memory-partition';
 import { selectActiveSharedSite } from '../../src/data/local/shared-context';
 import type { SyncOperation } from '../../src/sync/types';
@@ -22,6 +23,24 @@ async function seedType(): Promise<string> {
   await createMaterialType('測試材料');
   return (await listMaterialTypes()).find((row) => row.name === '測試材料')!.id;
 }
+
+it('兩個分頁同時補連舊進料時只建一筆，保留候選狀態與設定頁的重名提醒', async () => {
+  const id = await seedType();
+  await put('material_types', { ...await get('material_types', id), status: 'candidate' });
+  const entries = ['測試材料', ' 水泥 A ', '水泥　a', ''].map((materialTypeSnapshot, i) =>
+    ({ ...createMaterialEntry(i), materialTypeSnapshot }));
+  const second = structuredClone(entries);
+  await Promise.all([linkLegacyMaterialTypes(entries), linkLegacyMaterialTypes(second)]);
+  expect(entries).toEqual(second);
+  expect(entries[0].materialTypeId).toBe(id);
+  expect(entries[1].materialTypeId).toBeTruthy();
+  expect(entries[2].materialTypeId).toBe(entries[1].materialTypeId);
+  expect(entries[3].materialTypeId).toBeNull();
+  expect(await listMaterialTypes('candidate')).toMatchObject([{ id }]);
+  expect(await listMaterialTypes()).toMatchObject([{ id: entries[1].materialTypeId }]);
+  expect(await linkLegacyMaterialTypes(entries)).toBe(false);
+  await expect(createMaterialType('水泥 a')).rejects.toThrow('已存在');
+});
 
 describe('設定手動新增材料記憶', () => {
   it.each(['itemName', 'specification', 'supplier', 'unit'] as const)('%s 新增後為正式主檔，不累計使用次數', async (field) => {

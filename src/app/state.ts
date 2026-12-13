@@ -49,7 +49,6 @@ class AppState {
   activeWorkItemComposerTradeId: string | null = null;
   workItemComposerComposing = false;
   renderToken = 0;
-  dailyPreviewOpen = false;
   dailyBasicsExpanded = false;
   justAddedEntry: { kind: 'trade' | 'special'; id: string } | null = null;
   dailyCopyFeedback = '';
@@ -108,6 +107,7 @@ class AppState {
   syncInFlight = false;
   activeSyncEpoch = 0;
   workspaceSwitching = false;
+  workspaceLoadError = '';
   entryScopeKey = '';
   entryDraftStorageBlocked = false;
   entrySaveError = '';

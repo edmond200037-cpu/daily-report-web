@@ -31,7 +31,7 @@ web
 - 待審核記憶也會同步。不同紀錄的有效套用累積到第 4 次自動確認；重試、預覽、自動保存不額外計數。後端以套用事件去重並累加，需部署對應 migration 才會生效。
 - 支援工程條目、施工工項、施工人數、進料、聯絡事項、特殊事項、預覽與文字複製。
 - 支援普通進料與獨立進料；獨立進料可連接至最多一個工程條目，資料必須維持單一來源。
-- 支援水位井位、量測、變化量計算、文字匯入與資料保留規則。
+- 支援水位井位、量測、變化量計算與文字匯入。最近三天是顯示範圍，較舊的量測仍可用於計算。
 - 介面與內容使用繁體中文，採手機優先操作；輸入控制需支援行動裝置鍵盤與中文輸入法。
 - IndexedDB 既有資料與歷史快照不可因設定重新命名、刪除或應用程式更新而被錯誤改寫或遺失。
 - 需支援記憶主檔的 JSON 備份與合併還原；日報草稿、歷史與水位資料不納入備份。Service Worker 僅快取應用程式資源，不快取日報資料。
@@ -39,11 +39,11 @@ web
 
 ## Evidence on Hand
 
-- 專案入口與主要 UI：`src/main.ts`
+- 專案入口與主要 UI：`src/main.ts`、`src/app/`
 - 日報領域、控制器、驗證與格式化：`src/domain/daily.ts`、`src/daily/`、`src/data/daily-repository.ts`
 - 水位模組：`src/water-level/`
-- IndexedDB 與資料邊界：`src/db/`、`src/data/`
-- PWA 資源：`manifest.webmanifest`、`service-worker.js`、`public/`
+- IndexedDB 與資料邊界：`src/data/db.js`、`src/data/`、`src/sync/`
+- PWA 建置來源：`vite.config.ts`、`src/service-worker.ts`、`public/`
 - 單元測試：`tests/unit/`
 - 已實作 Supabase 帳號、工地權限、同步 RPC 與 Realtime 整合；正式環境 OAuth、跨裝置同步與使用者驗收須另行驗證。沒有使用者見證或可引用的第三方產品證據。
 

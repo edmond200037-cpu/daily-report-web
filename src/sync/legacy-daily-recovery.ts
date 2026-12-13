@@ -1,10 +1,9 @@
 import type { DailyReportV3 } from '../domain/daily';
-import { openDatabase, transactionDone } from '../data/db.js';
+import { request, openDatabase, transactionDone } from '../data/db.js';
 import { getSupabaseClient } from '../data/remote/supabase-client';
 import type { SharedScope } from '../domain/shared';
 import type { SyncOperation } from './types';
 
-const request = <T>(value: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => { value.onsuccess = () => resolve(value.result); value.onerror = () => reject(value.error); });
 export interface RecoveryResult { restoredFromCloud: number; resubmitted: number; }
 
 /** One-time cleanup for v1 whole-document conflicts. v2 field mutations are excluded. */
