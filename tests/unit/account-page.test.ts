@@ -57,7 +57,7 @@ describe('共用工地帳號頁', () => {
     const state = { auth: { enabled: true, session: null, user: null }, sites: [], activeSiteId: null, pendingCount: 0, requests: [], members: [], feedback: '', error: '' };
     try {
       appState.accountActionBusy = true;
-      expect(renderAccountPage(state)).toMatch(/<button(?=[^>]*data-account-action="sign-in")(?=[^>]*aria-disabled="true")[^>]*>/);
+      expect(renderAccountPage(state)).toMatch(/<button\b[^>]*aria-disabled="true"[^>]*>(?:(?!<\/button>)[\s\S])*使用 Google 登入/);
       appState.accountActionBusy = false;
       expect(renderAccountPage(state)).not.toContain('aria-disabled="true"');
     } finally { appState.accountActionBusy = false; }
@@ -70,13 +70,14 @@ describe('共用工地帳號頁', () => {
     const html = renderAccountPage({ view: 'account', auth: { enabled: false, session: null, user: null }, sites: [], activeSiteId: null, pendingCount: 0, requests: [], members: [], feedback: '', error: '' });
     expect(html).toContain('目前使用本機模式');
     expect(html).not.toContain('data-account-action="sign-in"');
+    expect(html).not.toContain('使用 Google 登入');
     expect(html).not.toContain('<main');
     expect(html).not.toContain('返回日報');
   });
 
   it('未登入時保留登入操作，但頁面骨架交給路由層', () => {
     const html = renderAccountPage({ view: 'account', auth: { enabled: true, session: null, user: null }, sites: [], activeSiteId: null, pendingCount: 0, requests: [], members: [], feedback: '', error: '' });
-    expect(html).toContain('data-account-action="sign-in"');
+    expect(html).toMatch(/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*使用 Google 登入/);
     expect(html).not.toContain('<header');
   });
 
@@ -158,10 +159,11 @@ describe('共用工地帳號頁', () => {
   });
 
   it('首屏不等待帳號網路讀取，只在背景載入一次', () => {
-    expect(readFileSync('src/app/application.ts', 'utf8')).not.toContain('await refreshAccount()');
+    const application = readFileSync('src/app/application.ts', 'utf8');
+    expect(application).not.toContain('await refreshAccount()');
     expect(main).toContain('accountLoad ??= refreshAccount().then(');
     expect(main).toContain('if (!appState.accountLoadCoreReady) { accountLoad = undefined; return; }');
-    expect(main).toContain('if (storedAuth) appState.accountAuth = { enabled: true, session: storedAuth, user: storedAuth.user };');
+    expect(application).toMatch(/const \{ auth, scope, role \} = await loadActiveWorkspace\(\);\s+appState\.accountAuth = auth;/);
   });
 
   it('點共用工地先渲染載入骨架，背景讀取完成才替換資料', () => {

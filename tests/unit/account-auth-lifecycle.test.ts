@@ -11,7 +11,7 @@ import { persistActiveWaterPartition } from '../../src/data/water-partition';
 import { renameSite, listAccessibleSites } from '../../src/data/remote/site-repository';
 
 const auth = vi.hoisted(() => ({ session: null as Session | null, getSession: vi.fn(), signOut: vi.fn() }));
-vi.mock('../../src/data/remote/supabase-client', () => ({ sharedBackendEnabled: () => true, getSupabaseClient: () => ({ auth }) }));
+vi.mock('../../src/data/remote/supabase-client', () => ({ sharedBackendEnabled: () => true, storedSession: () => null, getSupabaseClient: () => ({ auth }) }));
 vi.mock('../../src/sync/context', () => ({ loadActiveSharedScope: async () => auth.session ? { userId: auth.session.user.id, siteId: 'site-a' } : null }));
 vi.mock('../../src/data/remote/site-repository', () => ({ listAccessibleSites: vi.fn(async () => []), listPendingJoinRequests: vi.fn(async () => []), listSiteMembers: vi.fn(async () => []), approveSiteMember: vi.fn(), rejectSiteMember: vi.fn(), updateSiteMemberRole: vi.fn(), removeSiteMember: vi.fn(), createSharedSite: vi.fn(), requestSiteAccess: vi.fn(), renameSite: vi.fn() }));
 vi.mock('../../src/app/react-settings-route', () => ({ mountSettingsPage: vi.fn() }));
@@ -25,13 +25,10 @@ vi.mock('../../src/sync/engine', () => ({ runSyncOnce: vi.fn(), refreshCloudMemo
 // renderApp 在帳號路由會啟動 refreshAccount；只替換畫面掛載，保留實際 refresh 行為。
 vi.mock('../../src/main', () => ({ parseRoute: () => ({ module: 'account', page: 'main' }), renderApp: vi.fn(async () => { const { refreshAccount } = await import('../../src/account/account-controller'); await refreshAccount(); }) }));
 
-const listeners = new Map<string, (event: unknown) => Promise<void>>();
-vi.stubGlobal('document', { createElement: () => ({ dataset: {}, addEventListener: (name: string, listener: (event: unknown) => Promise<void>) => listeners.set(name, listener) }) });
+vi.stubGlobal('document', { createElement: () => ({ dataset: {} }) });
 const { appState, settingsState } = await import('../../src/app/state');
-const { bindAccountEvents, refreshAccount, renameSharedSite } = await import('../../src/account/account-controller');
-bindAccountEvents();
+const { runAuthAction, refreshAccount, renameSharedSite } = await import('../../src/account/account-controller');
 const sessionFor = (id: string) => ({ user: { id } } as Session);
-const clickSignOut = () => listeners.get('click')!({ target: { closest: () => ({ dataset: { accountAction: 'sign-out' } }) }, stopImmediatePropagation: vi.fn() });
 const date = '2026-11-30';
 
 beforeEach(async () => {
@@ -40,7 +37,7 @@ beforeEach(async () => {
   vi.stubGlobal('window', { setTimeout: vi.fn(() => 0), clearTimeout: vi.fn(), dispatchEvent: vi.fn() });
   vi.stubGlobal('location', { hash: '#settings/account' });
   settingsState.dirty = false;
-  Object.assign(appState, { accountActionBusy: false, workspaceSwitching: false, activeSyncEpoch: 0, accountLoadVersion: 0, memoryCommitTail: Promise.resolve(), accountError: '', accountFeedback: '', syncFeedback: '', lastPulledAt: 'old-cursor' });
+  Object.assign(appState, { accountActionBusy: false, workspaceSwitching: false, workspaceLoadError: '', activeSyncEpoch: 0, accountLoadVersion: 0, memoryCommitTail: Promise.resolve(), accountError: '', accountFeedback: '', syncFeedback: '', lastPulledAt: 'old-cursor' });
   auth.getSession.mockImplementation(async () => ({ data: { session: auth.session }, error: null }));
   auth.signOut.mockImplementation(async () => { auth.session = null; return { error: null }; });
   auth.session = null;
@@ -89,7 +86,7 @@ describe('帳號登出生命週期', () => {
 
   it('登出成功清除 auth、工地、成員與同步狀態，保留本機分區資料', async () => {
     const localBefore = await Promise.all([get('draft_partitions', `local:${date}`), get('memory_partitions', 'local'), get('water_partitions', 'local')]);
-    await clickSignOut();
+    await runAuthAction('sign-out');
     expect(auth.signOut).toHaveBeenCalledTimes(1);
     expect(appState.accountAuth).toEqual({ enabled: true, session: null, user: null });
     expect(appState.accountActiveSiteId).toBeNull(); expect(appState.accountActiveSiteRole).toBeNull();
@@ -102,13 +99,21 @@ describe('帳號登出生命週期', () => {
     expect(await Promise.all([get('draft_partitions', `local:${date}`), get('memory_partitions', 'local'), get('water_partitions', 'local')])).toEqual(localBefore);
     expect((await list('draft_partitions')).length).toBeGreaterThan(1);
   });
-  it('登出失敗解除 busy 並保留目前草稿與本機分區', async () => {
-    const error = new Error('SDK signout failed'); auth.signOut.mockResolvedValueOnce({ error });
+  it.each(['仍有 session', '無法讀取 session'])('登出失敗且%s時解除 busy，保留目前草稿與本機分區', async (state) => {
+    const error = new Error('SDK signout failed');
+    auth.signOut.mockResolvedValueOnce({ error });
+    if (state === '無法讀取 session') {
+      auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new Error('無法確認 session') });
+    }
     const before = structuredClone(appState.daily.report);
     const localBefore = await get('draft_partitions', `local:${date}`);
-    await clickSignOut();
+    await runAuthAction('sign-out');
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
     expect(appState.accountActionBusy).toBe(false); expect(appState.workspaceSwitching).toBe(false);
+    expect(appState.accountError).toContain(state === '仍有 session' ? error.message : '無法確認 session');
+    expect(appState.accountError).not.toContain('已在此裝置登出');
     expect(appState.accountAuth.user?.id).toBe('user-a');
+    expect(appState.accountActiveSiteId).toBe('site-a');
     expect(appState.daily.report).toEqual(before);
     expect(await get('draft_partitions', `local:${date}`)).toEqual(localBefore);
   });
@@ -117,18 +122,45 @@ describe('帳號登出生命週期', () => {
     const oldSession = auth.session;
     auth.getSession.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
     const oldRefresh = refreshAccount();
-    await clickSignOut();
+    expect(auth.getSession).toHaveBeenCalledTimes(1);
+    await runAuthAction('sign-out');
     resolve({ data: { session: oldSession }, error: null }); await oldRefresh;
     expect(appState.accountAuth.user).toBeNull(); expect(appState.accountSites).toEqual([]);
     expect(appState.accountMembers).toEqual([]); expect(appState.accountActiveSiteId).toBeNull();
     expect(appState.daily.report.siteNameSnapshot).toBe('本機草稿');
   });
+
+  it('A 的工地清單晚於 B 的重新讀取完成時，保留 B 的帳號和工地清單', async () => {
+    const oldSites = [...appState.accountSites];
+    let finishOldSites!: (rows: typeof oldSites) => void;
+    vi.mocked(listAccessibleSites).mockImplementationOnce(() => new Promise((resolve) => { finishOldSites = resolve; }));
+    const oldRefresh = refreshAccount();
+    await vi.waitFor(() => expect(listAccessibleSites).toHaveBeenCalledExactlyOnceWith('user-a'));
+
+    auth.session = sessionFor('user-b');
+    const newSites = [{ ...oldSites[0], id: 'site-b', name: 'B 工地', role: 'viewer' as const }];
+    vi.mocked(listAccessibleSites).mockResolvedValueOnce(newSites);
+    await refreshAccount();
+    expect(listAccessibleSites).toHaveBeenLastCalledWith('user-b');
+    expect(appState.accountAuth.user?.id).toBe('user-b');
+    expect(appState.accountSites).toEqual(newSites);
+
+    finishOldSites(oldSites);
+    await oldRefresh;
+    expect(appState.accountAuth.user?.id).toBe('user-b');
+    expect(appState.accountSites).toEqual(newSites);
+    expect(appState.accountLoadError).toBe('');
+  });
+
   it('SDK 已清 session 卻回錯時，登出仍應切回本機草稿', async () => {
     auth.signOut.mockImplementationOnce(async () => { auth.session = null; return { error: new Error('remote signout failed after local clear') }; });
-    await clickSignOut();
+    const localBefore = await Promise.all([get('draft_partitions', `local:${date}`), get('memory_partitions', 'local'), get('water_partitions', 'local')]);
+    await runAuthAction('sign-out');
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
     expect(appState.accountActionBusy).toBe(false);
     expect(appState.accountError).toContain('遠端登出未確認');
     expect(appState.accountAuth.user).toBeNull();
     expect(appState.daily.report.siteNameSnapshot).toBe('本機草稿');
+    expect(await Promise.all([get('draft_partitions', `local:${date}`), get('memory_partitions', 'local'), get('water_partitions', 'local')])).toEqual(localBefore);
   });
 });

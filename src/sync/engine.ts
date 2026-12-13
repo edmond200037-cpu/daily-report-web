@@ -472,10 +472,11 @@ async function runSyncOnceUnlocked(scope: SharedScope, manual: boolean): Promise
   return summary;
 }
 
-export async function runSyncOnce(scope: SharedScope, manual = true): Promise<SyncRunResult> {
+export async function runSyncOnce(scope: SharedScope, manual = true, persistPartition?: () => Promise<void>): Promise<SyncRunResult> {
   return withWorkspaceLock(async () => {
     const active = await loadActiveSharedScope();
     if (!active || active.userId !== scope.userId || active.siteId !== scope.siteId) throw new Error('工地已切換，取消舊工地同步。');
+    await persistPartition?.();
     return runSyncOnceUnlocked(scope, manual);
   });
 }

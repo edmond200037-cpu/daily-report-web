@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(), sites: vi.fn(), members: vi.fn(), people: vi.fn(), remove: vi.fn(), role: vi.fn(), confirm: vi.fn(), select: vi.fn(), switch: vi.fn(), rpc: vi.fn(),
 }));
 vi.mock('../../src/app/state', () => ({ app: {}, appState: {}, settingsState: {}, memoryReviewState: {} }));
-vi.mock('../../src/auth/auth-service', () => ({ loadAuthSnapshot: mocks.auth, signInWithGoogle: vi.fn(), signOut: vi.fn() }));
+vi.mock('../../src/auth/auth-service', () => ({ loadAuthSnapshot: mocks.auth, loadWorkspaceAuth: mocks.auth, signInWithGoogle: vi.fn(), signOutForWorkspace: vi.fn() }));
 vi.mock('../../src/main', () => ({ renderApp: vi.fn(), parseRoute: () => ({ module: 'account' }) }));
 vi.mock('../../src/app/react-settings-route', () => ({ mountSettingsPage: vi.fn() }));
 vi.mock('../../src/app/react-store', () => ({ notifyReact: vi.fn() }));

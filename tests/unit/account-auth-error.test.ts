@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElement } from 'react';
+import { createElement, type ComponentProps, type MouseEvent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-const mocks = vi.hoisted(() => ({ listeners: new Map<string, (event: unknown) => Promise<void>>(), auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
+type AccountButtonProps = ComponentProps<typeof import('@astryxdesign/core/Button').Button> & { 'data-account-action'?: string };
+const mocks = vi.hoisted(() => ({ listeners: new Map<string, (event: unknown) => Promise<void>>(), buttons: new Map<string, AccountButtonProps>(), auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
+vi.mock('@astryxdesign/core/Button', async (original) => {
+  const { Button } = await original<typeof import('@astryxdesign/core/Button')>();
+  return { Button: (props: AccountButtonProps) => {
+    if (typeof props.label === 'string') mocks.buttons.set(props.label, props);
+    return createElement(Button, props);
+  } };
+});
 vi.mock('../../src/app/state', () => ({ app: { addEventListener: (name: string, listener: (event: unknown) => Promise<void>) => mocks.listeners.set(name, listener) }, appState: {}, settingsState: {}, memoryReviewState: {} }));
-vi.mock('../../src/auth/auth-service', () => ({ loadAuthSnapshot: mocks.auth, signInWithGoogle: mocks.signIn, signOut: mocks.signOut }));
+vi.mock('../../src/auth/auth-service', () => ({ loadAuthSnapshot: mocks.auth, loadWorkspaceAuth: mocks.auth, signInWithGoogle: mocks.signIn, signOutForWorkspace: mocks.signOut }));
 vi.mock('../../src/main', () => ({ renderApp: vi.fn(), parseRoute: () => ({ module: 'account', page: 'main' }) }));
 vi.mock('../../src/app/react-settings-route', () => ({ mountSettingsPage: vi.fn() }));
 vi.mock('../../src/app/react-settings', () => ({ SettingsFrame: ({ children }: { children: unknown }) => children, DebugPanel: () => null, preStyle: {} }));
@@ -21,20 +29,28 @@ vi.mock('../../src/daily/views/daily-entry', () => ({ capturePendingWork: vi.fn(
 
 import { appState } from '../../src/app/state';
 import { renderApp } from '../../src/main';
-import { bindAccountEvents, refreshAccount } from '../../src/account/account-controller';
+import { bindAccountEvents, refreshAccount, runAuthAction } from '../../src/account/account-controller';
 import { AccountRoute } from '../../src/app/react-account';
 
 const markup = () => renderToStaticMarkup(createElement(AccountRoute));
-async function click(action: string) {
-  await mocks.listeners.get('click')!({ target: { closest: () => ({ dataset: { accountAction: action } }) }, stopImmediatePropagation: vi.fn() });
+async function clickLegacy(action: string, data: Record<string, string> = {}) {
+  await mocks.listeners.get('click')!({ target: { closest: () => ({ dataset: { accountAction: action, ...data } }) }, stopImmediatePropagation: vi.fn() });
+}
+const authActions = ['sign-in', 'sign-out'] as const;
+function prepareAuthAction(action: typeof authActions[number]) {
+  if (action === 'sign-out') appState.accountAuth.user = { id: 'user-a' } as never;
+  mocks.auth.mockResolvedValue(appState.accountAuth);
 }
 
 describe('帳號驗證錯誤的保留與清除', () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
-    vi.clearAllMocks();
-    Object.assign(appState, { accountError: '', accountLoadError: '', accountFeedback: '', accountActionBusy: false, accountLoadVersion: 0, accountAuth: { enabled: true, session: null, user: null }, renderedRoute: { module: 'account', page: 'main' } });
+    vi.resetAllMocks();
+    mocks.buttons.clear();
+    Object.assign(appState, { accountError: '', accountLoadError: '', accountFeedback: '', accountActionBusy: false, accountLoadVersion: 0, accountLoadCoreReady: true, accountSites: [], accountAuth: { enabled: true, session: null, user: null }, renderedRoute: { module: 'account', page: 'main' } });
     mocks.auth.mockResolvedValue({ enabled: true, session: null, user: null });
+    mocks.signIn.mockResolvedValue(undefined);
+    mocks.signOut.mockResolvedValue({ warning: null });
     vi.mocked(renderApp).mockImplementation(async () => { await refreshAccount(); });
     bindAccountEvents();
   });
@@ -45,11 +61,28 @@ describe('帳號驗證錯誤的保留與清除', () => {
     expect(markup()).toContain('登入回傳處理失敗：授權已取消');
   });
 
-  it.each(['sign-in', 'sign-out'])('%s 失敗經 renderApp 重新讀取後仍顯示原因', async (action) => {
+  it.each(authActions)('%s 失敗經 renderApp 重新讀取後仍顯示原因', async (action) => {
+    prepareAuthAction(action);
     (action === 'sign-in' ? mocks.signIn : mocks.signOut).mockRejectedValueOnce(new Error('帳號連線失敗'));
-    await click(action);
-    expect(renderApp).toHaveBeenCalled();
+    await runAuthAction(action);
     expect(markup()).toContain('帳號連線失敗');
+    await renderApp();
+    expect(mocks.auth).toHaveBeenCalled();
+    expect(markup()).toContain('帳號連線失敗');
+  });
+
+  it('本機已登出且遠端結果未確認時，帳號頁顯示警告與重新登入入口', async () => {
+    prepareAuthAction('sign-out');
+    const warning = '此裝置已登出。遠端登出未確認。';
+    mocks.signOut.mockResolvedValueOnce({ warning });
+
+    await runAuthAction('sign-out');
+
+    expect(appState.accountAuth.user).toBeNull();
+    const html = markup();
+    expect(html).toContain(warning);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('使用 Google 登入');
   });
 
   it('重新讀取只清除載入錯誤，保留操作錯誤', async () => {
@@ -76,21 +109,59 @@ describe('帳號驗證錯誤的保留與清除', () => {
   it('重新讀取按鈕不會清除操作錯誤', async () => {
     vi.stubGlobal('location', { hash: '#settings/account' });
     appState.accountError = '登入失敗，請重試';
-    await click('retry-load-account');
+    await clickLegacy('retry-load-account');
     expect(markup()).toContain('登入失敗，請重試');
   });
 
-  it.each(['sign-in', 'sign-out'])('%s 成功才清除先前錯誤', async (action) => {
+  it.each(authActions)('%s 成功才清除先前錯誤', async (action) => {
+    prepareAuthAction(action);
     appState.accountError = '前一次操作失敗';
     let finish!: () => void;
-    (action === 'sign-in' ? mocks.signIn : mocks.signOut).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
-    const pending = click(action);
+    (action === 'sign-in' ? mocks.signIn : mocks.signOut).mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve(action === 'sign-in' ? undefined : { warning: null });
+    }));
+    const pending = runAuthAction(action);
     await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
     const errorWhilePending = appState.accountError;
     finish();
     await pending;
     expect(errorWhilePending).toBe('前一次操作失敗');
     expect(appState.accountError).toBe('');
+  });
+
+  it.each([['sign-in', '使用 Google 登入'], ['sign-out', '登出']] as const)('React 的「%s」按鈕直接綁定，忙碌中只觸發一次', async (action, label) => {
+    prepareAuthAction(action);
+    markup();
+    const button = mocks.buttons.get(label);
+    expect(button?.onClick).toBeTypeOf('function');
+    expect(button?.isDisabled).toBeFalsy();
+    const click = () => {
+      const accountAction = button?.['data-account-action'];
+      const target = { closest: () => accountAction ? { dataset: { accountAction } } : null };
+      const nativeEvent = { target, stopImmediatePropagation: vi.fn() };
+      const delegated = mocks.listeners.get('click')!(nativeEvent);
+      const direct = button!.onClick!({ target, nativeEvent, stopPropagation: vi.fn() } as unknown as MouseEvent<HTMLButtonElement>);
+      return Promise.all([delegated, direct]);
+    };
+    const operation = action === 'sign-in' ? mocks.signIn : mocks.signOut;
+    const otherOperation = action === 'sign-in' ? mocks.signOut : mocks.signIn;
+    let finish!: () => void;
+    operation.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve(action === 'sign-in' ? undefined : { warning: null });
+    }));
+
+    const first = click();
+    const second = click();
+    await vi.waitFor(() => expect(operation).toHaveBeenCalledTimes(1));
+    expect(appState.accountActionBusy).toBe(true);
+    markup();
+    expect(mocks.buttons.get(label)?.isDisabled).toBe(true);
+
+    finish();
+    await Promise.all([first, second]);
+    await vi.waitFor(() => expect(appState.accountActionBusy).toBe(false));
+    expect(operation).toHaveBeenCalledTimes(1);
+    expect(otherOperation).not.toHaveBeenCalled();
   });
 
   it('已登入時的背景重新讀取不會清除操作錯誤', async () => {
@@ -103,7 +174,7 @@ describe('帳號驗證錯誤的保留與清除', () => {
 
   it('其他帳號操作成功後清除先前錯誤', async () => {
     appState.accountError = '前一次操作失敗';
-    await mocks.listeners.get('click')!({ target: { closest: () => ({ dataset: { accountAction: 'approve-editor', requestId: 'request-1' } }) }, stopImmediatePropagation: vi.fn() });
+    await clickLegacy('approve-editor', { requestId: 'request-1' });
     expect(appState.accountFeedback).toBe('已核准為編輯者。');
     expect(appState.accountError).toBe('');
   });

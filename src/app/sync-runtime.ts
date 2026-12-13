@@ -1,4 +1,5 @@
 import type { SharedScope } from '../domain/shared';
+import { setWorkspaceAuthReadGuard, type AuthSnapshot } from '../auth/auth-service';
 import { listMemories, listMaterialTypes, listMaterialMemory, loadDailyDraftForDate } from '../data/daily-repository';
 import { createDailyDraft } from '../domain/daily';
 import { listAccessibleSites } from '../data/remote/site-repository';
@@ -8,7 +9,7 @@ import type { SyncOperation } from '../sync/types';
 import { loadLastPulledAt, type SyncRunResult, runSyncOnce } from '../sync/engine';
 import { loadActiveSharedScope } from '../sync/context';
 import { persistActiveMemoryPartition, restoreActiveMemoryPartition } from '../data/memory-partition';
-import { getSupabaseClient } from '../data/remote/supabase-client';
+import { authStorageKey, getSupabaseClient, sharedBackendEnabled, storedSessionUserId } from '../data/remote/supabase-client';
 import type { RemoteMemoryEntry } from '../sync/memory-entries';
 import { persistActiveWaterPartition, restoreActiveWaterPartition } from '../data/water-partition';
 import { subscribeToSiteChanges } from '../sync/realtime';
@@ -20,11 +21,30 @@ import { materialDirty } from '../daily/views/material-view';
 import { contactDirty } from '../daily/views/contact-view';
 import { capturePendingWork, commitInputMemories } from '../daily/views/daily-entry';
 import { automaticDailyDate } from './workspace-events';
-export async function refreshDailySyncStatus(): Promise<void> {
+import { clearPwaUpdateTimeout } from './shell';
+
+function assertWorkspaceAvailable(): void {
+  if (appState.workspaceLoadError) throw new Error(appState.workspaceLoadError);
+}
+
+function workspaceUserId(): string | null {
+  return appState.daily?.report.shared?.userId ?? appState.accountAuth.user?.id ?? null;
+}
+
+function assertWorkspaceAuthReadable(auth?: AuthSnapshot): void {
+  assertWorkspaceAvailable();
+  // Storage updates are visible before their event reaches this tab.
+  if (auth && !appState.workspaceSwitching && (auth.user?.id ?? null) !== workspaceUserId()) {
+    throw new Error('登入狀態已變更，請重新載入。');
+  }
+}
+
+export async function refreshDailySyncStatus(knownScope?: SharedScope | null): Promise<void> {
   const epoch = appState.activeSyncEpoch;
   const date = appState.daily.report.date;
   try {
-    const scope = await loadActiveSharedScope();
+    const scope = knownScope === undefined ? await loadActiveSharedScope() : knownScope;
+    if (epoch !== appState.activeSyncEpoch || date !== appState.daily.report.date) return;
     const operations = scope ? await listAllOperations(scope) : [];
     if (epoch !== appState.activeSyncEpoch || date !== appState.daily.report.date) return;
     const daily = operations.filter((row) => dailyOperationDate(row) === date);
@@ -49,29 +69,40 @@ export async function refreshActiveMemoryCache(): Promise<void> {
   [appState.dailySites, appState.dailyTrades, appState.dailyVendors, appState.dailyTasks, appState.dailyLocations, appState.materialTypes, appState.materialMemory] = rows;
 }
 export async function switchActiveDataPartition(changeContext: () => Promise<void>): Promise<void> {
-  if (appState.workspaceLoadError) throw new Error(appState.workspaceLoadError);
+  assertWorkspaceAvailable();
   if (appState.workspaceSwitching) throw new Error('工地切換中，請稍候。');
   if (materialDirty() || contactDirty() || settingsState.dirty) throw new Error('請先儲存目前表單，再切換工地。');
   appState.workspaceSwitching = true; appState.activeSyncEpoch += 1;
   try {
-    if (!isReadOnlySite()) { capturePendingWork(); await appState.daily.flush(); await commitInputMemories(); }
+    if (!isReadOnlySite()) {
+      capturePendingWork();
+      await appState.daily.flush();
+      assertWorkspaceAvailable();
+      await commitInputMemories();
+    }
     await appState.memoryCommitTail;
     await withWorkspaceLock(async () => {
+      assertWorkspaceAvailable();
       await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]);
+      assertWorkspaceAvailable();
       const date = appState.daily.report.date;
       await changeContext();
       // The active scope has changed. Never persist the previous workspace under its key.
       try {
+        const scope = await loadActiveSharedScope();
         await Promise.all([restoreActiveMemoryPartition(), restoreActiveWaterPartition()]);
-        appState.daily.replaceReport((await loadDailyDraftForDate(date)) ?? createDailyDraft(null, '', date));
+        const draft = await loadDailyDraftForDate(date);
+        assertWorkspaceAvailable();
+        appState.daily.replaceReport(draft ?? createDailyDraft(null, '', date));
         appState.daily.expandedId = null;
         appState.activeWorkAuxEditor = null;
         await refreshActiveMemoryCache();
-        const scope = await loadActiveSharedScope();
-        appState.lastPulledAt = scope ? await loadLastPulledAt(scope) : null;
+        const lastPulledAt = scope ? await loadLastPulledAt(scope) : null;
+        assertWorkspaceAvailable();
+        appState.lastPulledAt = lastPulledAt;
         appState.syncFeedback = '';
       } catch (error) {
-        appState.workspaceLoadError = '工地已切換，但資料尚未載入完成。已暫停寫入，請重新載入。';
+        appState.workspaceLoadError ||= '工地已切換，但資料尚未載入完成。已暫停寫入，請重新載入。';
         throw error;
       }
     });
@@ -104,8 +135,15 @@ async function refreshAfterSync(scope: SharedScope, result: SyncRunResult, epoch
   }
   if (result.waterPulled && appState.water) await appState.water.refresh();
   if (epoch !== appState.activeSyncEpoch) return false;
-  await refreshDailySyncStatus();
+  await refreshDailySyncStatus(scope);
   return epoch === appState.activeSyncEpoch;
+}
+
+async function persistForSync(epoch: number, manual: boolean): Promise<void> {
+  if (epoch !== appState.activeSyncEpoch) throw new Error('工作區已切換，取消同步。');
+  if (manual) await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]);
+  else await persistActiveMemoryPartition();
+  if (epoch !== appState.activeSyncEpoch) throw new Error('工作區已切換，取消同步。');
 }
 
 export async function syncActiveSiteNow(): Promise<SyncRunResult | null> {
@@ -119,10 +157,11 @@ export async function syncActiveSiteNow(): Promise<SyncRunResult | null> {
   appState.syncInFlight = true;
   try {
     await appState.daily.flush();
+    if (epoch !== appState.activeSyncEpoch) return null;
     const scope = await loadActiveSharedScope();
+    if (epoch !== appState.activeSyncEpoch) return null;
     if (!scope) { appState.syncFeedback = '請先登入並選擇共用工地。'; return null; }
-    await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]);
-    const result = await runSyncOnce(scope);
+    const result = await runSyncOnce(scope, true, () => persistForSync(epoch, true));
     if (!await refreshAfterSync(scope, result, epoch)) return null;
     const operations = await listAllOperations(scope);
     if (epoch !== appState.activeSyncEpoch) return null;
@@ -137,40 +176,69 @@ export async function syncActiveSiteNow(): Promise<SyncRunResult | null> {
   } finally { appState.syncInFlight = false; }
 }
 export function scheduleBackgroundSync(): void {
+  if (appState.workspaceLoadError) return;
   if (appState.backgroundSyncTimer) window.clearTimeout(appState.backgroundSyncTimer);
   appState.backgroundSyncTimer = window.setTimeout(() => { appState.backgroundSyncTimer = undefined; void runBackgroundSync(); }, 350);
 }
+function canRunBackgroundSync(): boolean {
+  return !appState.workspaceSwitching && !appState.dateSwitching && !appState.syncInFlight && navigator.onLine && !document.hidden;
+}
+
+function clearSiteSubscription(): void {
+  const unsubscribe = appState.unsubscribeSiteChanges;
+  appState.unsubscribeSiteChanges = null;
+  appState.subscribedSiteId = null;
+  unsubscribe?.();
+}
+
+async function refreshBackgroundSiteRole(scope: SharedScope, epoch: number): Promise<boolean> {
+  const sites = await listAccessibleSites(scope.userId).catch(() => null);
+  if (!sites) return true; // Cached role remains available while offline.
+  return withWorkspaceLock(async () => {
+    if (epoch !== appState.activeSyncEpoch || !canRunBackgroundSync()) return false;
+    const active = await loadActiveSharedScope();
+    if (epoch !== appState.activeSyncEpoch || !canRunBackgroundSync()
+      || active?.userId !== scope.userId || active.siteId !== scope.siteId) return false;
+    appState.accountSites = sites;
+    appState.accountActiveSiteId = scope.siteId;
+    appState.accountActiveSiteRole = sites.find((site) => site.id === scope.siteId)?.role ?? null;
+    try { await cacheActiveSiteRole(scope.userId, appState.accountActiveSiteRole); }
+    catch { /* Keep the role loaded for the current workspace. */ }
+    return true;
+  });
+}
+
 async function runBackgroundSync(): Promise<void> {
-  if (appState.workspaceSwitching || appState.dateSwitching || appState.syncInFlight || !navigator.onLine || document.hidden) return;
+  if (!canRunBackgroundSync()) return;
   const epoch = appState.activeSyncEpoch;
-  const scope = await loadActiveSharedScope().catch(() => null);
-  if (!scope) { appState.unsubscribeSiteChanges?.(); appState.unsubscribeSiteChanges = null; appState.subscribedSiteId = null; return; }
-  if (epoch !== appState.activeSyncEpoch) return;
-  if (!appState.accountSites.length) {
-    try {
-      const sites = await listAccessibleSites(scope.userId);
-      if (epoch !== appState.activeSyncEpoch) return;
-      appState.accountSites = sites;
-      appState.accountActiveSiteId = scope.siteId;
-      appState.accountActiveSiteRole = appState.accountSites.find((site) => site.id === scope.siteId)?.role ?? null;
-      await cacheActiveSiteRole(scope.userId, appState.accountActiveSiteRole);
-    } catch { /* Cached role remains available while offline. */ }
-  }
-  if (epoch !== appState.activeSyncEpoch || appState.syncInFlight) return;
-  if (appState.subscribedSiteId !== scope.siteId) {
-    appState.unsubscribeSiteChanges?.(); appState.subscribedSiteId = scope.siteId;
-    appState.unsubscribeSiteChanges = subscribeToSiteChanges(scope, scheduleBackgroundSync);
-  }
-  appState.syncInFlight = true;
+  const previousSubscriptionKey = appState.subscribedSiteId;
+  const current = () => epoch === appState.activeSyncEpoch && previousSubscriptionKey === appState.subscribedSiteId && canRunBackgroundSync();
   try {
-    await persistActiveMemoryPartition();
-    const result = await runSyncOnce(scope, false);
-    if (!await refreshAfterSync(scope, result, epoch)) return;
-    const focused = document.activeElement;
-    if ((result.memoryPulled || result.dailyPulled) && !(focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement || focused instanceof HTMLSelectElement) && !(parseRoute(location.hash).module === 'account' && appState.memoryImportPreview) && !appState.daily.expandedId && !appState.tradePickerOpen && !settingsState.dirty && !materialDirty() && !contactDirty()) await renderApp();
+    const scope = await loadActiveSharedScope();
+    if (!current()) return;
+    if (!scope) { clearSiteSubscription(); return; }
+    if (!appState.accountSites.length && !await refreshBackgroundSiteRole(scope, epoch)) return;
+    if (!current()) return;
+
+    appState.syncInFlight = true;
+    try {
+      // 同一工地換帳號時也要換訂閱，沿用既有訂閱欄位保存身分與工地。
+      const subscriptionKey = JSON.stringify([scope.userId, scope.siteId]);
+      if (appState.subscribedSiteId !== subscriptionKey) {
+        clearSiteSubscription();
+        appState.unsubscribeSiteChanges = subscribeToSiteChanges(scope, () => {
+          if (appState.subscribedSiteId === subscriptionKey) scheduleBackgroundSync();
+        });
+        appState.subscribedSiteId = subscriptionKey;
+      }
+      const result = await runSyncOnce(scope, false, () => persistForSync(epoch, false));
+      if (!await refreshAfterSync(scope, result, epoch)) return;
+      const focused = document.activeElement;
+      if ((result.memoryPulled || result.dailyPulled) && !(focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement || focused instanceof HTMLSelectElement) && !(parseRoute(location.hash).module === 'account' && appState.memoryImportPreview) && !appState.daily.expandedId && !appState.tradePickerOpen && !settingsState.dirty && !materialDirty() && !contactDirty()) await renderApp();
+    } finally { appState.syncInFlight = false; }
   } catch (error) {
-    console.warn('背景同步失敗；本機佇列保留供重試。', error);
-  } finally { appState.syncInFlight = false; }
+    if (epoch === appState.activeSyncEpoch) console.warn('背景同步失敗；本機佇列保留供重試。', error);
+  }
 }
 export async function readCloudMemoryEntries(siteId: string): Promise<RemoteMemoryEntry[]> {
   const all: RemoteMemoryEntry[] = [];
@@ -184,15 +252,52 @@ export async function readCloudMemoryEntries(siteId: string): Promise<RemoteMemo
   }
 }
 export const cloudMemorySignature = (rows: RemoteMemoryEntry[]): string => JSON.stringify(rows.map((row) => [row.id, row.revision, row.deleted_at]));
+function sessionUserId(value: string | null): string | null {
+  try {
+    const id: unknown = value ? JSON.parse(value)?.user?.id : null;
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export function bindBackgroundSync(): void {
   window.addEventListener('memory-outbox-changed', scheduleBackgroundSync);
   window.addEventListener('online', scheduleBackgroundSync);
   document.addEventListener('visibilitychange', () => {
-    if (appState.workspaceSwitching) return;
+    if (appState.workspaceLoadError || appState.workspaceSwitching) return;
     if (document.hidden) {
       void Promise.all([appState.daily.flush(), persistActiveMemoryPartition(), persistActiveWaterPartition()])
         .catch((error) => console.warn('離開頁面時保存失敗。', error));
     } else void automaticDailyDate.check().finally(scheduleBackgroundSync);
   });
-  window.setInterval(scheduleBackgroundSync, 30_000);
+  const interval = window.setInterval(scheduleBackgroundSync, 30_000);
+  if (!sharedBackendEnabled()) return;
+
+  setWorkspaceAuthReadGuard(assertWorkspaceAuthReadable);
+  const storageKey = authStorageKey();
+  const handleAuthStorage = (event: StorageEvent) => {
+    if (event.storageArea !== window.localStorage) return;
+    if (event.key === null) {
+      if (workspaceUserId() === storedSessionUserId()) return;
+    } else if (event.key !== storageKey || sessionUserId(event.oldValue) === sessionUserId(event.newValue)) return;
+
+    window.removeEventListener('storage', handleAuthStorage);
+    appState.workspaceLoadError = '登入狀態已在其他分頁變更。此分頁已暫停儲存與同步，請重新載入。';
+    appState.workspaceSwitching = true;
+    appState.activeSyncEpoch += 1;
+    appState.accountLoadVersion += 1;
+    appState.accountAuth = { enabled: true, session: null, user: null };
+    appState.accountLoadCoreReady = false;
+    appState.accountLoadExtrasPending = false;
+    appState.accountLoadStage = null;
+    window.clearInterval(interval);
+    if (appState.backgroundSyncTimer !== undefined) window.clearTimeout(appState.backgroundSyncTimer);
+    appState.backgroundSyncTimer = undefined;
+    clearPwaUpdateTimeout();
+    appState.pwaUpdateState = 'idle';
+    try { clearSiteSubscription(); }
+    finally { void renderApp(); }
+  };
+  window.addEventListener('storage', handleAuthStorage);
 }

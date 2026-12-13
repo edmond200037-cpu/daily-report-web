@@ -66,6 +66,7 @@ describe('共用工地同步修復介面', () => {
     expect(html).toContain('同步診斷');
     expect(html).not.toContain('<summary>工地與成員管理</summary>');
     expect(html).not.toContain('data-account-action="sign-out"');
+    expect(html).not.toMatch(/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*登出/);
     expect(html).not.toContain('data-account-action="copy-join-code"');
     expect(html).not.toContain('data-account-action="select-site"');
     expect(html).not.toContain('data-account-action="role-owner"');
@@ -81,6 +82,7 @@ describe('共用工地同步修復介面', () => {
     const signedOut = renderAccountPage({ ...ownerState, view: 'debug', auth: { enabled: true, session: null, user: null } });
     expect(signedOut).toContain('前往共用工地登入');
     expect(signedOut).not.toContain('data-account-action="sign-in"');
+    expect(signedOut).not.toContain('使用 Google 登入');
     const noSite = renderAccountPage({ ...ownerState, view: 'debug', activeSiteId: null });
     expect(noSite).toContain('請先選擇要診斷的工地');
     expect(noSite).not.toContain('待同步項目');

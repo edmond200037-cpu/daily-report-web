@@ -11,16 +11,14 @@ import { databaseSummary, listMemoryCandidates, listRecentFinalizedReports, type
 import { withActiveSharedSite } from '../daily/report-site';
 import { groupMemoryCandidates, confirmationSelection, rejectionSelection, memoryCandidateImpact } from '../settings/memory-review';
 import { completeOAuthRedirect } from '../auth/auth-service';
-import { loadSharedContext } from '../data/local/shared-context';
 import { loadLastPulledAt } from '../sync/engine';
-import { loadActiveSharedScope } from '../sync/context';
+import { loadActiveWorkspace } from '../sync/context';
 import { persistActiveMemoryPartition, restoreActiveMemoryPartition } from '../data/memory-partition';
 import { persistActiveWaterPartition, restoreActiveWaterPartition } from '../data/water-partition';
 import { app, appState, type AppRoute, memoryReviewState, settingsState } from './state';
 import { clearPwaUpdateTimeout } from './shell';
 import { bindBackgroundSync, refreshDailySyncStatus, refreshActiveMemoryCache, scheduleBackgroundSync } from './sync-runtime';
 import { bindWorkspaceEvents, startAutomaticDailyDate } from './workspace-events';
-import { sharedBackendEnabled, storedSession } from '../data/remote/supabase-client';
 import { renderAccountLoading, refreshAccount, renderAccountLoaded, bindAccountEvents } from '../account/account-controller';
 import { updateDailySaveStatus } from '../daily/views/daily-view';
 import { discardMaterialEditor, materialDirty } from '../daily/views/material-view';
@@ -71,7 +69,7 @@ export async function renderApp(): Promise<void> {
   if (route.module !== 'daily' || route.page !== 'main') appState.justAddedEntry = null;
   if (route.module === 'account') { if (route.page === 'debug') appState.settingsDebug = await databaseSummary(); if (token !== appState.renderToken) return; renderAccountLoading(); void refreshAccount(() => { if (token !== appState.renderToken || parseRoute(location.hash).module !== 'account') return; if (appState.accountLoadCoreReady) renderAccountLoaded(); else renderAccountLoading(); }); return; }
   // 帳號載入不阻塞首屏；載入後重繪一次以套用共用工地對齊。失敗（逾時或錯誤，coreReady 為 false）不重繪以免迴圈，下次導覽再試
-  accountLoad ??= refreshAccount().then(() => { if (!appState.accountLoadCoreReady) { accountLoad = undefined; return; } if (parseRoute(location.hash).module !== 'account') void renderApp(); });
+  accountLoad ??= refreshAccount().then(() => { if (appState.workspaceLoadError) return; if (!appState.accountLoadCoreReady) { accountLoad = undefined; return; } if (parseRoute(location.hash).module !== 'account') void renderApp(); });
   if (token !== appState.renderToken) return;
   if (route.module === 'settings' && route.page === 'home') { appState.memoryCandidates = await listMemoryCandidates(); if (token !== appState.renderToken) return; mountSettingsPage(); return; }
   if (route.module === 'settings') { if (route.page === 'memory') { appState.memoryCandidates = await listMemoryCandidates(); const keys = new Set(appState.memoryCandidates.map((row) => row.key)); memoryReviewState.explicitKeys = new Set([...memoryReviewState.explicitKeys].filter((key) => keys.has(key))); memoryReviewState.expandedKeys = new Set([...memoryReviewState.expandedKeys].filter((key) => keys.has(key))); const groups = groupMemoryCandidates(appState.memoryCandidates); if (memoryReviewState.openKind === undefined) memoryReviewState.openKind = groups[0]?.kind ?? null; else if (memoryReviewState.openKind !== null && !groups.some((group) => group.kind === memoryReviewState.openKind)) memoryReviewState.openKind = groups.find((group) => group.kind === memoryReviewState.nextKind)?.kind ?? groups[0]?.kind ?? null; memoryReviewState.nextKind = null; } else { settingsState.activeSection = 'backup'; await refreshSettings(); } if (token !== appState.renderToken) return; mountSettingsPage(); return; }
@@ -115,11 +113,14 @@ app.addEventListener('click', async (event) => {
     appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'apply');
     if (appState.pwaUpdateState !== 'applying') return;
     await renderApp();
+    if (appState.workspaceLoadError) return;
     try {
       await Promise.all([appState.daily.flush(), persistActiveMemoryPartition(), persistActiveWaterPartition()]);
+      if (appState.workspaceLoadError) return;
       appState.pwaUpdateTimeout = window.setTimeout(() => { if (appState.pwaUpdateState === 'applying') { appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'waiting'); void renderApp(); } }, 15_000);
       await appState.applyPwaUpdate();
     } catch {
+      if (appState.workspaceLoadError) return;
       clearPwaUpdateTimeout();
       appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'failed');
       await renderApp();
@@ -155,6 +156,10 @@ window.addEventListener('beforeunload', (event) => { if (appState.daily?.hasPend
 window.addEventListener('hashchange', async () => { if (!appState.daily || appState.workspaceSwitching) return; const route = parseRoute(location.hash); if (appState.materialEditor && !await discardMaterialEditor()) { history.replaceState(null, '', '#daily'); return; } appState.activeContactSearch = null; appState.activeWorkAuxEditor = null; appState.workAuxMenuId = null; if (route.module === 'water-level') await appState.daily.flush().catch(() => undefined); if (route.module === 'daily' && route.page === 'main') { appState.daily.expandedId = null; appState.dailyBasicsExpanded = false; } void renderApp(); });
 async function bootstrap(): Promise<void> {
   try { await completeOAuthRedirect(); } catch (error) { appState.accountError = error instanceof Error ? `登入回傳處理失敗：${error.message}` : '登入回傳處理失敗。'; history.replaceState(null, '', `${location.pathname}#settings/account`); }
+  const { auth, scope, role } = await loadActiveWorkspace();
+  appState.accountAuth = auth;
+  appState.accountActiveSiteId = scope?.siteId ?? null;
+  appState.accountActiveSiteRole = role;
   await Promise.all([restoreActiveMemoryPartition(), restoreActiveWaterPartition()]);
   const draft = await loadDailyDraft();
   appState.daily = new DailyController(draft, (state) => { appState.dailySaveState = state; if (state === 'saved') { appState.dailyLastSavedAt = new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }); void refreshDailySyncStatus(); } updateDailySaveStatus(); }, Boolean(draft));
@@ -162,7 +167,43 @@ async function bootstrap(): Promise<void> {
     await appState.daily.flush();
   }
   await refreshActiveMemoryCache();
-  await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]); await refreshDailySyncStatus();
-  const initialScope = await loadActiveSharedScope(); const storedAuth = sharedBackendEnabled() ? storedSession() : null; if (storedAuth) appState.accountAuth = { enabled: true, session: storedAuth, user: storedAuth.user }; appState.accountActiveSiteId = initialScope?.siteId ?? null; appState.accountActiveSiteRole = initialScope ? (await loadSharedContext(initialScope.userId)).activeSiteRole ?? null : null; appState.lastPulledAt = initialScope ? await loadLastPulledAt(initialScope) : null; await startAutomaticDailyDate(); if (!location.hash) history.replaceState(null, '', '#daily'); await renderApp(); if (appState.pwaUpdateState === 'success') window.setTimeout(() => { appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'dismiss'); void renderApp(); }, 5_000); if (import.meta.env.PROD) appState.applyPwaUpdate = registerSW({ onNeedRefresh: () => { appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'available'); void renderApp(); }, onNeedReload: () => { clearPwaUpdateTimeout(); if (appState.pwaUpdateState === 'applying' || appState.pwaUpdateState === 'waiting') { try { sessionStorage.setItem(PWA_UPDATE_SUCCESS_MARKER, '1'); window.location.reload(); } catch { appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'failed'); void renderApp(); } } else window.location.reload(); }, onRegisterError: () => { clearPwaUpdateTimeout(); appState.pwaUpdateState = transitionPwaUpdateState('applying', 'failed'); void renderApp(); } }); }
+  await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]);
+  await refreshDailySyncStatus(scope);
+  appState.lastPulledAt = scope ? await loadLastPulledAt(scope) : null;
+  bindBackgroundSync();
+  await startAutomaticDailyDate();
+  if (appState.workspaceLoadError) return;
+  if (!location.hash) history.replaceState(null, '', '#daily');
+  await renderApp();
+  if (appState.workspaceLoadError) return;
+  if (appState.pwaUpdateState === 'success') {
+    window.setTimeout(() => {
+      if (appState.pwaUpdateState !== 'success') return;
+      appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'dismiss');
+      void renderApp();
+    }, 5_000);
+  }
+  if (import.meta.env.PROD) appState.applyPwaUpdate = registerSW({
+    onNeedRefresh: () => {
+      if (appState.workspaceLoadError) return;
+      appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'available');
+      void renderApp();
+    },
+    onNeedReload: () => {
+      if (appState.workspaceLoadError) return;
+      clearPwaUpdateTimeout();
+      if (appState.pwaUpdateState === 'applying' || appState.pwaUpdateState === 'waiting') {
+        try { sessionStorage.setItem(PWA_UPDATE_SUCCESS_MARKER, '1'); window.location.reload(); }
+        catch { appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'failed'); void renderApp(); }
+      } else window.location.reload();
+    },
+    onRegisterError: () => {
+      if (appState.workspaceLoadError) return;
+      clearPwaUpdateTimeout();
+      appState.pwaUpdateState = transitionPwaUpdateState('applying', 'failed');
+      void renderApp();
+    },
+  });
+}
 void pruneExpiredReports().catch((error) => console.warn('清理過期日報失敗。', error));
-bootstrap().then(() => { bindBackgroundSync(); scheduleBackgroundSync(); }).catch(() => { mountError('請確認瀏覽器允許本機資料儲存。'); });
+bootstrap().then(scheduleBackgroundSync).catch(() => { mountError(appState.workspaceLoadError || '請確認瀏覽器允許本機資料儲存。'); });

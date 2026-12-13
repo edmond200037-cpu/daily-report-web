@@ -11,7 +11,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { SharedSiteDetails, siteRoleLabel } from '../account/shared-site-details';
-import { handleAccountClick, handleAccountSubmit } from '../account/account-controller';
+import { handleAccountClick, handleAccountSubmit, runAuthAction } from '../account/account-controller';
 import type { AccountPageState } from '../account/account-view';
 import type { ConflictReview } from '../sync/conflict-review';
 import { app, appState } from './state';
@@ -34,7 +34,7 @@ export function SharedSiteContent({ state }: { state: AccountPageState }) {
   const joinTrigger = useRef<HTMLButtonElement>(null);
   const siteTrigger = useRef<HTMLButtonElement>(null);
   if (!state.auth.enabled) return <Text>目前使用本機模式。資料只存在這台裝置。啟用雲端服務後，才可登入與跨裝置共用工地。</Text>;
-  if (!state.auth.user) return <VStack gap={3}><Text>登入後才能使用共用工地。每位成員使用自己的帳號；登入成功後仍需建立工地或經管理員核准加入。</Text>{action('使用 Google 登入', 'sign-in')}</VStack>;
+  if (!state.auth.user) return <VStack gap={3}><Text>登入後才能使用共用工地。每位成員使用自己的帳號；登入成功後仍需建立工地或經管理員核准加入。</Text><Button label="使用 Google 登入" size="lg" isDisabled={appState.accountActionBusy} onClick={() => { void runAuthAction('sign-in'); }} /></VStack>;
   const user = state.auth.user;
   const active = state.sites.find((site) => site.id === state.activeSiteId);
   const selected = state.sites.find((site) => site.id === siteId);
@@ -52,7 +52,7 @@ export function SharedSiteContent({ state }: { state: AccountPageState }) {
         </HStack>
       </VStack>} />)}</List>
     {!state.sites.length ? <><Text>目前還沒有可使用的工地。</Text><AccountForm kind="request-join" /><AccountForm kind="create-site" /></> : <Button label="+ 加入或建立工地" size="lg" ref={joinTrigger} onClick={() => { setTab('join'); setJoinOpen(true); }} />}
-    <Text>登入帳號：{user.email ?? user.id}</Text>{action('登出', 'sign-out')}
+    <Text>登入帳號：{user.email ?? user.id}</Text><Button label="登出" size="lg" isDisabled={appState.accountActionBusy} onClick={() => { void runAuthAction('sign-out'); }} />
     <Button label="同步問題請前往同步診斷" href="#settings/debug" size="lg" />
     <BottomSheet label={selected?.name ?? '工地詳細資料'} isOpen={Boolean(selected)} onOpenChange={(open) => { if (!open) setSiteId(null); }} finalFocusRef={siteTrigger} height="capped" padding={4}>
       <VStack gap={4} {...sheetEvents}>{selected && <SharedSiteDetails state={state} site={selected} />}</VStack>
@@ -126,7 +126,7 @@ export function AccountRoute() {
   const state: AccountPageState = { view: debug ? 'debug' : 'account', syncing: appState.syncInFlight, auth: appState.accountAuth, sites: appState.accountSites, activeSiteId: appState.accountActiveSiteId, pendingCount: appState.accountPendingCount, requests: appState.accountRequests, members: appState.accountMembers, people: appState.accountPeople, sitePendingCounts: appState.accountSitePendingCounts, feedback: appState.accountFeedback, error: appState.accountError, diagnostics: appState.accountSyncDiagnostics, operations: appState.accountSyncOperations, operationsStatus: appState.accountQueueStatus, conflicts: appState.accountConflictReviews, importPreview: appState.memoryImportSiteId === appState.accountActiveSiteId ? appState.memoryImportPreview : null, recoveryPreview: appState.syncRecoverySiteId === appState.accountActiveSiteId ? appState.syncRecoveryPreview : null };
   return <SettingsFrame title={debug ? '同步診斷' : '共用工地'}>
     {state.feedback && <Text role="status">{state.feedback}</Text>}{(state.error || appState.accountLoadError) && <Text role="alert">{[state.error, appState.accountLoadError].filter(Boolean).join('；')}</Text>}
-    {!appState.accountLoadCoreReady ? <Text role="status">正在載入共用工地…目前階段：{appState.accountLoadStage ?? '準備中'}。超過 15 秒將顯示錯誤與重試。</Text> : debug ? <SyncDiagnosticsContent state={state} /> : <SharedSiteContent state={state} />}
+    {!appState.accountLoadCoreReady ? <Text role="status">正在載入共用工地…目前階段：{appState.accountLoadStage ?? '準備中'}。超過 15 秒將顯示錯誤與重試。</Text> : debug ? <SyncDiagnosticsContent state={state} /> : <SharedSiteContent key={state.auth.user?.id} state={state} />}
     {appState.accountLoadExtrasPending && <Text role="status">工地已可使用，成員與同步診斷仍在載入…</Text>}
     {action('重新讀取', 'retry-load-account')}{debug && <DebugPanel />}
   </SettingsFrame>;

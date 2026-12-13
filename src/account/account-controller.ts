@@ -1,4 +1,4 @@
-import { loadAuthSnapshot, signInWithGoogle, signOut } from '../auth/auth-service';
+import { loadAuthSnapshot, signInWithGoogle, signOutForWorkspace } from '../auth/auth-service';
 import { listAccessibleSites, listPendingJoinRequests, listSiteMembers, listSitePeople, approveSiteMember, rejectSiteMember, updateSiteMemberRole, removeSiteMember, createSharedSite, requestSiteAccess, renameSite } from '../data/remote/site-repository';
 import { clearLeftSiteCache } from '../data/local/leave-site-cache';
 import { withWorkspaceLock } from '../sync/workspace-lock';
@@ -98,6 +98,27 @@ export async function changeSharedSiteMemberRole(siteId: string, userId: string,
   finally { appState.accountActionBusy = false; notifyReact(); }
 }
 
+function clearAccountWorkspace(): void {
+  appState.accountSites = [];
+  appState.accountActiveSiteId = null;
+  appState.accountActiveSiteRole = null;
+  appState.accountRequests = [];
+  appState.accountMembers = [];
+  appState.accountPeople = {};
+  appState.accountSitePendingCounts = {};
+  appState.accountPendingCount = 0;
+  appState.accountSyncOperations = [];
+  appState.accountSyncDiagnostics = [];
+  appState.accountConflictReviews = [];
+  appState.accountQueueStatus = 'ready';
+  appState.memoryImportPreview = null;
+  appState.memoryImportSiteId = null;
+  appState.memoryImportSource = 'local';
+  appState.memoryImportRemoteSignature = '';
+  appState.syncRecoveryPreview = null;
+  appState.syncRecoverySiteId = null;
+}
+
 export async function refreshAccount(onProgress?: () => void): Promise<void> {
   const version = ++appState.accountLoadVersion;
   appState.accountLoadError = '';
@@ -132,9 +153,8 @@ export async function refreshAccount(onProgress?: () => void): Promise<void> {
     if (auth.user && !appState.accountAuth.user) appState.accountError = '';
     appState.accountAuth = auth;
     if (!auth.user) {
-      appState.accountSites = []; appState.accountRequests = []; appState.accountMembers = []; appState.accountPeople = {}; appState.accountSitePendingCounts = {}; appState.accountActiveSiteId = null; appState.accountActiveSiteRole = null;
-      appState.accountPendingCount = 0; appState.accountSyncDiagnostics = []; appState.accountSyncOperations = []; appState.accountConflictReviews = [];
-      appState.accountQueueStatus = 'ready'; appState.accountLoadCoreReady = true; appState.accountLoadStage = null; onProgress?.(); return;
+      clearAccountWorkspace();
+      appState.accountLoadCoreReady = true; appState.accountLoadStage = null; onProgress?.(); return;
     }
     const [sites, context] = await run('工地清單', Promise.all([listAccessibleSites(auth.user.id), loadSharedContext(auth.user.id)]));
     if (!current()) return;
@@ -182,6 +202,51 @@ export function bindAccountEvents(): void {
   app.addEventListener('click', handleAccountClick);
   app.addEventListener('submit', handleAccountSubmit);
 }
+
+export async function runAuthAction(action: 'sign-in' | 'sign-out'): Promise<void> {
+  const auth = appState.accountAuth;
+  if (appState.accountActionBusy || !auth.enabled) return;
+  if (action === 'sign-in' ? auth.user : !auth.user) return;
+
+  appState.accountActionBusy = true;
+  appState.accountFeedback = '';
+  notifyReact();
+  let warning: string | null = null;
+  let signedOut = false;
+  try {
+    if (action === 'sign-in') {
+      await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]);
+      await signInWithGoogle();
+      appState.accountError = '';
+      return;
+    }
+
+    await switchActiveDataPartition(async () => {
+      ({ warning } = await signOutForWorkspace());
+      signedOut = true;
+      // An older refresh may still be waiting for site data while the local partition is restored.
+      appState.accountLoadVersion += 1;
+      appState.accountAuth = { enabled: auth.enabled, session: null, user: null };
+      clearAccountWorkspace();
+      appState.accountLoadError = '';
+      appState.accountLoadEvents = [];
+      appState.accountLoadStartedAt = 0;
+      appState.accountLoadStage = null;
+      appState.accountLoadCoreReady = true;
+      appState.accountLoadExtrasPending = false;
+    });
+    appState.accountFeedback = '已登出並切回本機草稿與記憶資料；共用工地快取仍保留在此裝置。';
+    appState.accountError = warning ?? '';
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '帳號操作失敗。';
+    appState.accountError = warning ? `${warning}；${message}` : message;
+  } finally {
+    appState.accountActionBusy = false;
+    notifyReact();
+  }
+  if (appState.workspaceLoadError || (signedOut && appState.renderedRoute && appState.renderedRoute.module !== 'account')) await renderApp();
+}
+
 export async function handleAccountClick(event: MouseEvent): Promise<void> {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-account-action]');
   if (!button) return;
@@ -218,24 +283,6 @@ export async function handleAccountClick(event: MouseEvent): Promise<void> {
       }
       renderAccountLoaded();
       return;
-    }
-    if (button.dataset.accountAction === 'sign-in') { await Promise.all([persistActiveMemoryPartition(), persistActiveWaterPartition()]); await signInWithGoogle(); appState.accountError = ''; return; }
-    if (button.dataset.accountAction === 'sign-out') {
-      let warning = '';
-      await switchActiveDataPartition(async () => {
-        try { await signOut(); }
-        catch (error) {
-          // The SDK can clear its local session before reporting a remote failure.
-          const auth = await loadAuthSnapshot();
-          if (auth.session) throw error;
-          warning = error instanceof Error ? error.message : '無法確認遠端登出結果。';
-        }
-      });
-      appState.accountSites = [];
-      appState.accountActiveSiteId = null;
-      appState.accountActiveSiteRole = null;
-      appState.accountFeedback = '已登出並切回本機草稿與記憶資料；共用工地快取仍保留在此裝置。';
-      if (warning) appState.accountError = '已在此裝置登出，但遠端登出未確認。' + warning;
     }
     if (button.dataset.accountAction === 'copy-join-code' && button.dataset.siteId) {
       const site = appState.accountSites.find((row) => row.id === button.dataset.siteId);
