@@ -17,28 +17,48 @@ describe('部署工作流程契約', () => {
     expect(jobs.release).toContain('version: 2.119.0');
   });
 
-  it('核准前只檢查，核准後固定 commit 並先建置與上傳才動資料庫', () => {
+  it('核准前只檢查，核准後固定 commit，建置上傳後再驗證 main SHA 才連資料庫', () => {
     expect(jobs.build).not.toContain('upload-pages-artifact');
     expect(jobs.build).toContain('steps.test.outcome');
     expect(jobs.release).toContain('environment: production-database');
     expect(jobs.release).toContain('git rev-parse HEAD');
     const release = jobs.release;
     expect(release.indexOf('npm run build')).toBeLessThan(release.indexOf('upload-pages-artifact@v5'));
-    expect(release.indexOf('upload-pages-artifact@v5')).toBeLessThan(release.indexOf('deploy-database.mjs'));
+    expect(release.indexOf('upload-pages-artifact@v5')).toBeLessThan(release.indexOf('&verify-current-main'));
+    expect(release).toMatch(/permissions:\n      contents: read\n    environment:/);
     const steps = release.split(/^      - /m);
+    const mainCheck = steps.findIndex((step) => step.startsWith('&verify-current-main\n'));
+    expect(mainCheck).toBeGreaterThan(0);
+    expect(steps[mainCheck]).toContain('GH_TOKEN: ${{ github.token }}');
+    expect(steps[mainCheck]).toContain('if ! main_sha=$(gh api --method GET "repos/$GITHUB_REPOSITORY/git/ref/heads/main"');
+    expect(steps[mainCheck]).toContain('select(.ref == "refs/heads/main")');
+    expect(steps[mainCheck]).toContain('[ -z "$main_sha" ] || [ "$main_sha" != "$GITHUB_SHA" ]');
+    expect(steps[mainCheck]).toContain('exit 1');
+    expect(steps[mainCheck + 1]).toContain('run: node scripts/deploy-database.mjs');
     expect(steps.filter((step) => step.includes('SUPABASE_DB_URL'))).toHaveLength(1);
     expect(steps.find((step) => step.includes('SUPABASE_DB_URL'))).toContain('run: node scripts/deploy-database.mjs');
     expect(release).toContain('artifact_id: ${{ steps.pages.outputs.artifact_id }}');
     expect(release).toContain('retention-days: 7');
   });
 
-  it('部署前比對同一次執行的產物名稱、有效期與 ID', () => {
+  it('部署前比對同一次執行的產物，並重新驗證 main SHA', () => {
     expect(jobs.deploy).toContain('needs: release');
-    expect(jobs.deploy.indexOf('gh api')).toBeLessThan(jobs.deploy.indexOf('actions/deploy-pages@v5'));
+    expect(jobs.deploy).toContain('gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100"');
+    expect(jobs.deploy.indexOf('gh api')).toBeLessThan(jobs.deploy.indexOf('*verify-current-main'));
+    expect(jobs.deploy).toMatch(/- \*verify-current-main\n      - id: deployment\n        uses: actions\/deploy-pages@v5/);
     expect(jobs.deploy).toContain('needs.release.outputs.artifact_id');
     expect(jobs.deploy).toContain('.name == "github-pages" and .expired == false and (.id | tostring) == $id');
-    expect(jobs.deploy).toContain('Re-run all jobs');
+    expect(jobs.deploy).toContain('從最新 main 使用 workflow_dispatch 開啟新執行');
+    expect(jobs.deploy).toContain('contents: read');
     expect(jobs.deploy).toContain('actions: read');
+  });
+
+  it('比對 migration 失敗就停止，空清單只描述 Git 範圍', () => {
+    const review = jobs['migration-review'];
+    expect(review).toMatch(/if ! files=\$\(git diff --name-only "\$range" -- supabase\/migrations\); then[\s\S]*?exit 1\n +fi/);
+    expect(review).toContain('此 Git 比對範圍內沒有 migration 檔案變更');
+    expect(review).toContain('正式資料庫待套用的 migration 以核准後的 migration history 預檢與 dry-run 為準');
+    expect(review).not.toContain('核准後只會');
   });
 
   it('保留單一核准關卡、序列發布與最終結果報告', () => {
@@ -48,5 +68,7 @@ describe('部署工作流程契約', () => {
     expect(jobs.report).toContain('needs: [database-tests, build, migration-review, release, deploy]');
     expect(jobs.report).toContain('permissions: {}');
     expect(jobs.report).not.toContain('secrets.');
+    expect(jobs.report).toContain('僅在執行 SHA 仍等於最新 main、同次產物仍有效');
+    expect(jobs.report).toContain('從最新 main 使用 workflow_dispatch 開啟新執行');
   });
 });

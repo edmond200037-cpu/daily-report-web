@@ -2,6 +2,8 @@
 
 核准前只驗證程式；唯一人工核准後，從觸發執行的同一 commit 重新建置官方產物，成功上傳後才允許資料庫變更。這樣不會拿等核准前建立、可能已過期的產物發布。
 
+本文記錄 2026-12-07 的實作與驗證。現行發布與重跑方式見 [正式資料庫發布需人工核准](../../supabase/README.md#正式資料庫發布需人工核准)。
+
 ## 根本原因：已確認與推測
 
 以下事故事實由協調者調查確認，本工作未核准、重跑或修改這些執行：
@@ -117,16 +119,7 @@ PR：[CI：核准後建置與部署可靠性修復 #5](https://github.com/edmond
 
 ## 失敗復原操作
 
-- build/test 失敗：修正後重新推送；未動資料庫。
-- release 在官方建置失敗：未動資料庫；修正後重新推送。
-- release 在 migration 失敗：前端未發布；依 summary 的 dry-run 輸出排查，禁止自動回滾；修正後 Re-run failed jobs（db push 依 migration history 略過已套用者）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。若 API 檢查失敗，先核對契約／帳號設定，再重跑；DB 可能已成功。
-- deploy 失敗、產物仍在（7 天內）：Re-run failed jobs，只重跑 deploy，同一 commit、同一產物。
-- 產物已過期：Re-run all jobs（需重新核准；重建同一 commit；migration 已套用會略過）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。部署前檢查的原文：
-
-  > 產物不存在或已過期：請對此執行按 Re-run all jobs（或對同一 commit 重新 workflow_dispatch），會在核准後重新建置；資料庫 migration 已套用者會被略過。
-
-  workflow_dispatch 是 ref 選擇；main 已前進時不是同一 commit，應優先對原執行 Re-run all jobs。保留天數不是保證產物一定存在，人工刪除也會觸發 pre-check。
-- 有舊的執行卡在等核准：不需要就 Reject，否則較新的推送會一直排隊被取消。
+依 [現行發布與重跑說明](../../supabase/README.md#正式資料庫發布需人工核准) 操作。
 
 本工作僅準備復原指引與模擬，不核准、不重跑、不合併 PR。
 

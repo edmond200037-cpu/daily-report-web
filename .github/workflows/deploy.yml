@@ -50,7 +50,7 @@ jobs:
             echo "Node: $(node -v)"
             echo "Tests: $TEST_OUTCOME"
           } >> "$GITHUB_STEP_SUMMARY"
-  # 不含任何 secret：只把這次推送會動到的 migration 列在執行摘要，讓核准者在按下核准前看得到。
+  # 不含任何 secret：只列出 Git 比對範圍內的 migration 檔案變更。
   migration-review:
     needs: build
     runs-on: ubuntu-latest
@@ -61,26 +61,36 @@ jobs:
         with:
           fetch-depth: 100
       - name: 列出待核准的資料庫變更
+        shell: bash
         env:
           BEFORE: ${{ github.event.before }}
         run: |
-          range="$BEFORE..$GITHUB_SHA"
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            range="$GITHUB_SHA~1..$GITHUB_SHA"
+          base="$BEFORE"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            base="$GITHUB_SHA~1"
           fi
-          files=$(git diff --name-only "$range" -- supabase/migrations 2>/dev/null || true)
+          range="$base..$GITHUB_SHA"
+          if ! files=$(git diff --name-only "$range" -- supabase/migrations); then
+            message="無法比對 migration 檔案（$range）。請檢查 Git 比對範圍後，從最新 main 開啟新執行。"
+            echo "::error::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           {
             echo '## 待核准的資料庫變更'
             echo
             if [ -z "$files" ]; then
-              echo '這次推送沒有新的 migration；核准後只會執行 history 預檢、dry-run 與 Data API 契約檢查。'
+              echo '此 Git 比對範圍內沒有 migration 檔案變更。'
             else
-              echo '核准後會套用到**正式資料庫**，請先檢視這些檔案的內容：'
+              echo '請在核准前檢視此 Git 比對範圍內變更的 migration 檔案。'
               echo
-              echo "$files" | sed 's/^/- `/; s/$/`/'
+              while IFS= read -r file; do
+                printf -- "- \`%s\`\n" "$file"
+              done <<< "$files"
             fi
             echo
             echo "比對範圍：\`$range\`"
+            echo '正式資料庫待套用的 migration 以核准後的 migration history 預檢與 dry-run 為準。'
           } >> "$GITHUB_STEP_SUMMARY"
   # 正式資料庫只由 main 發布，且 production-database environment 必須設定 Required reviewers
   # （核准前不會取得任何資料庫 secret）。從其他分支手動觸發時整個後半段會被略過。
@@ -125,6 +135,19 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: 2.119.0
+      - &verify-current-main
+        name: 確認執行 SHA 仍是最新 main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! main_sha=$(gh api --method GET "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq 'select(.ref == "refs/heads/main") | .object.sha // empty') ||
+             [ -z "$main_sha" ] || [ "$main_sha" != "$GITHUB_SHA" ]; then
+            message='無法確認此執行 SHA 仍是最新 main，已停止此發布步驟。請從最新 main 使用 workflow_dispatch 開啟新執行。'
+            echo "::error::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
       - run: node scripts/deploy-database.mjs
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -142,6 +165,7 @@ jobs:
     needs: release
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
       actions: read
@@ -152,7 +176,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ needs.release.outputs.artifact_id }}
         run: |
-          recovery='產物不存在或已過期：請對此執行按 Re-run all jobs（或對同一 commit 重新 workflow_dispatch），會在核准後重新建置；資料庫 migration 已套用者會被略過。'
+          recovery='無法確認這次執行的 Pages 產物。請從最新 main 使用 workflow_dispatch 開啟新執行，核准後會重新建置。'
           if ! artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100") ||
              ! artifact=$(jq -ce --arg id "$ARTIFACT_ID" '.artifacts[] | select(.name == "github-pages" and .expired == false and (.id | tostring) == $id)' <<< "$artifacts"); then
             echo "::error::$recovery"
@@ -160,6 +184,7 @@ jobs:
             exit 1
           fi
           jq -r '"Pages artifact: \(.name) | id: \(.id) | expires_at: \(.expires_at)"' <<< "$artifact" >> "$GITHUB_STEP_SUMMARY"
+      - *verify-current-main
       - id: deployment
         uses: actions/deploy-pages@v5
       - name: Pages 發布摘要
@@ -184,10 +209,10 @@ jobs:
             while IFS= read -r job; do
               case "$job" in
                 database-tests|build) echo '- build/test 失敗：修正後重新推送；未動資料庫。' ;;
-                migration-review) echo '- migration-review 失敗：檢查 Summary 與 git 比對範圍後重新推送；未動資料庫。' ;;
-                release) echo '- release 在官方建置失敗：未動資料庫；修正後重新推送。release 在 migration 失敗：前端未發布；依 summary 的 dry-run 輸出排查，禁止自動回滾；修正後 Re-run failed jobs（db push 依 migration history 略過已套用者）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。若 check-sync-api 失敗，先排查契約與設定再重跑。' ;;
-                deploy) echo '- deploy 失敗、產物仍在（7 天內）：Re-run failed jobs，只重跑 deploy，同一 commit、同一產物。產物已過期：Re-run all jobs（需重新核准；重建同一 commit；migration 已套用會略過）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。' ;;
+                migration-review) echo '- migration-review 失敗：檢查 Summary 與 Git 比對範圍；未接觸正式資料庫。' ;;
+                release) echo '- release 失敗時，依失敗步驟檢查建置、main SHA、migration dry-run 或 API 契約。禁止自動回滾。排查後從最新 main 使用 workflow_dispatch 開啟新執行，重新核准。' ;;
+                deploy) echo '- deploy 失敗時，僅在執行 SHA 仍等於最新 main、同次產物仍有效，且失敗原因已排除時，選 deploy 的 Re-run job。main SHA 無法確認、產物遺失或過期、上傳回 409 或出現 Multiple artifacts 時，從最新 main 使用 workflow_dispatch 開啟新執行。' ;;
               esac
             done < <(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' <<< "$NEEDS_JSON")
-            echo '- 有舊的執行卡在等核准：不需要就 Reject，否則較新的推送會一直排隊被取消。'
+            echo '- 已過期的執行若仍在等待核准，可選 Reject 釋放部署佇列。'
           } >> "$GITHUB_STEP_SUMMARY"

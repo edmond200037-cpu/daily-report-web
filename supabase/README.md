@@ -62,16 +62,14 @@ Supabase 會把新函式的 EXECUTE 直接授權給 `anon` 與 `authenticated`�
 
 ## 正式資料庫發布需人工核准
 
-`deploy.yml` 的順序：`database-tests` → `build`（測試、雙 BASE_PATH 檢查，不上傳產物）→ `migration-review` → **`release`（唯一人工核准；同一 commit 官方建置、上傳 7 天產物、DB migration、API 檢查）** → Pages `deploy`（先檢查產物 ID 與有效期）；`report` 最後彙整結果。
+`deploy.yml` 依序執行 `database-tests` → `build`（測試與雙 BASE_PATH 建置檢查）→ `migration-review` → `release` → Pages `deploy`，最後由 `report` 彙整結果。
 
-- `migration-review` 不含任何 secret，只在該次執行的「Summary」頁列出這次推送動到哪些 `supabase/migrations/` 檔案。核准前先看這份清單與檔案內容。
-- `release` 只會在 `main` 執行；從其他分支手動觸發時，資料庫與 Pages 發布都會被略過。
-- 前端要等 `release` 成功才會發布，所以未核准或被拒絕時，網站不會更新。
-- build/test 失敗：修正後重新推送；未動資料庫。
-- release 在官方建置失敗：未動資料庫；修正後重新推送。
-- release 在 migration 失敗：前端未發布；依 summary 的 dry-run 輸出排查，禁止自動回滾；修正後 Re-run failed jobs（db push 依 migration history 略過已套用者）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。
-- deploy 失敗、產物仍在（7 天內）：Re-run failed jobs，只重跑 deploy，同一 commit、同一產物。
-- 產物已過期：Re-run all jobs（需重新核准；重建同一 commit；migration 已套用會略過）。若重跑時上傳產物回 409，或 deploy 出現 Multiple artifacts，改在 main 用 workflow_dispatch 開新執行（先確認 main HEAD 仍是同一 commit）；需重新核准，已套用的 migration 會略過。手動 workflow_dispatch 必須確認仍指向同一 commit。
+- 核准前先在 Summary 檢視 `migration-review` 列出的 Git 比對範圍與檔案。推送有起點 SHA 時使用該 SHA，手動觸發或無起點時使用執行 commit 的上一個 commit。比對失敗會停止。清單為空表示該 Git 範圍內沒有 migration 檔案變更，正式庫待套用項目以核准後的 migration history 預檢與 dry-run 為準。
+- `release` 僅從 `main` 進入唯一人工核准關卡。核准後以原執行 SHA 建置並上傳保留 7 天的產物，重新讀取 GitHub `refs/heads/main`。SHA 相符才執行 DB history 預檢、dry-run、push 與 Data API 契約檢查。`deploy` 在驗證同次執行的產物名稱、ID 與有效期後，會再次讀取 `main`，包括只重跑 `deploy` 的情況。
+- SHA 已過期、查詢失敗或結果為空時，該發布步驟會停止。從最新 `main` 使用 **Run workflow**（`workflow_dispatch`）開新執行。GitHub 的重跑沿用原執行的 SHA 與 workflow 版本。新版檢查只會在採用新版 YAML 的執行生效，歷史執行應改開新執行。[GitHub 重跑文件](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+- `release` 失敗時，依失敗步驟檢查建置、main SHA、dry-run 輸出或 API 契約。若 API 檢查失敗，DB migration 可能已完成。排查後從最新 `main` 開新執行並重新核准。已登記的 migration 由既有部署流程辨識並略過。禁止自動回滾。
+- `deploy` 失敗時，若採用新版 YAML、執行 SHA 仍等於最新 `main`、原執行的產物仍有效，且失敗原因已排除，可選 `deploy` 的 **Re-run job**，後續 `report` 也會執行。產物遺失或過期、上傳回 409 或出現 `Multiple artifacts` 時，從最新 `main` 開新執行並重新核准。
+- 已過期的執行若仍在等待核准，可選 **Reject** 釋放部署佇列。
 - 有舊的執行卡在等核准：不需要就 Reject，否則較新的推送會一直排隊被取消。完整診斷與驗證限制見 [部署可靠性計畫](../docs/plans/ci-deploy-reliability-2026-12-07.md)。
 
 **一次性的 GitHub 設定**（無法由 repo 檔案設定，需在 Settings → Environments → `production-database`）：
