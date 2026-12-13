@@ -318,7 +318,7 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
 function EntryPreview({ text, emptyMessage = '填寫必要欄位後，這裡會顯示這筆的輸出文字。' }: { text: string; emptyMessage?: string }) {
   const [isOpen, setIsOpen] = useState(true);
   const contentId = useId();
-  const firstLine = (text || emptyMessage).split(/\r?\n/)[0];
+  const firstLine = isOpen ? '' : (text || emptyMessage).split(/\r?\n/, 1)[0];
   return (
     <VStack gap={2} as="section" aria-label="輸出預覽" data-entry-preview="" style={{ maxHeight: '30dvh', overflowY: 'auto', minHeight: 0 }}>
       <Heading level={3} aria-label="輸出預覽" style={{ minWidth: 0 }}>
@@ -939,17 +939,17 @@ function ReadOnlyDailyEntries() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const report = appState.daily.report;
   const groups = [
-    { key: 'trade', label: '施工紀錄', rows: report.tradeSections.map((trade) => ({ id: trade.id, label: `${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`, text: previewTradeEntry(report, trade.id) })) },
-    { key: 'material', label: '進料', rows: report.standaloneMaterialEntries.map((entry) => ({ id: entry.id, label: `${entry.materialTypeSnapshot} ${entry.itemName} ${entry.quantity} ${entry.unit} ${entry.supplierNameSnapshot}`, text: previewMaterialEntry(report, entry) || '獨立進料尚未連接工種，不會輸出到日報。' })) },
-    { key: 'contact', label: '聯絡事項', rows: report.contacts.map((contact) => ({ id: contact.id, label: `${contact.tradeNameSnapshot}｜${contact.vendorNameSnapshot}`, text: previewContactEntry(report, editContactEntry(contact, report.date)) })) },
-    { key: 'special', label: '特殊事項', rows: report.specialItems.map((item) => ({ id: item.id, label: item.content.trim() || '（尚未填寫）', text: item.content })) },
+    { key: 'trade', label: '施工紀錄', rows: report.tradeSections.map((trade) => ({ id: trade.id, label: `${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`, preview: () => previewTradeEntry(report, trade.id) })) },
+    { key: 'material', label: '進料', rows: report.standaloneMaterialEntries.map((entry) => ({ id: entry.id, label: `${entry.materialTypeSnapshot} ${entry.itemName} ${entry.quantity} ${entry.unit} ${entry.supplierNameSnapshot}`, preview: () => previewMaterialEntry(report, entry) || '獨立進料尚未連接工種，不會輸出到日報。' })) },
+    { key: 'contact', label: '聯絡事項', rows: report.contacts.map((contact) => ({ id: contact.id, label: `${contact.tradeNameSnapshot}｜${contact.vendorNameSnapshot}`, preview: () => previewContactEntry(report, editContactEntry(contact, report.date)) })) },
+    { key: 'special', label: '特殊事項', rows: report.specialItems.map((item) => ({ id: item.id, label: item.content.trim() || '（尚未填寫）', preview: () => item.content })) },
   ];
   return <VStack gap={6} padding={4}>{groups.map((group) => <VStack key={group.key} gap={3} as="section" aria-label={group.label} data-daily-section={group.key}>
     <Heading level={2}>{group.label}</Heading>
     <List hasDividers>{group.rows.map((row) => {
       const key = `${group.key}:${row.id}`;
       return <ListItem key={row.id} label={<Button label={row.label} size="lg" variant="ghost" aria-expanded={expanded === key} onClick={() => setExpanded(expanded === key ? null : key)} />}
-        description={expanded === key ? <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{row.text}</pre> : undefined} />;
+        description={expanded === key ? <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{row.preview()}</pre> : undefined} />;
     })}</List>
   </VStack>)}</VStack>;
 }
@@ -1151,6 +1151,13 @@ export function DailyInputs() {
                     }}
                   />);
   if (isReadOnlySite()) return <ReadOnlyDailyEntries />;
+  // Report arrays are mutated in place: compute these once per render, rather
+  // than memoizing by identity or rescanning them in each list row.
+  const duplicateTradeIds = possibleDuplicateTradeIds(report);
+  const tradesById = new Map<string, TradeSection>();
+  for (const trade of report.tradeSections) {
+    if (!tradesById.has(trade.id)) tradesById.set(trade.id, trade);
+  }
   return (
     <VStack
       ref={rootRef}
@@ -1173,7 +1180,7 @@ export function DailyInputs() {
               data-daily-action="toggle-trade" swipe={swipe('trade')} isDisabled={locked()}
               onClick={() => { appState.daily.expandedId = trade.id; notifyReact(); }}
               label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`}
-              description={`${possibleDuplicateTradeIds(report).has(trade.id) ? '可能重複 · ' : ''}${trade.status === 'complete' ? '資料齊全' : '未完成'} · ${trade.workerCount ? `${trade.workerCount} 人` : '人數未填'} · ${works[0]?.taskTextSnapshot || '尚未填工項'}${works.length > 1 ? `・另 ${works.length - 1} 項` : ''}`} />;
+              description={`${duplicateTradeIds.has(trade.id) ? '可能重複 · ' : ''}${trade.status === 'complete' ? '資料齊全' : '未完成'} · ${trade.workerCount ? `${trade.workerCount} 人` : '人數未填'} · ${works[0]?.taskTextSnapshot || '尚未填工項'}${works.length > 1 ? `・另 ${works.length - 1} 項` : ''}`} />;
           })}
         </List>
       </VStack>
@@ -1181,7 +1188,7 @@ export function DailyInputs() {
         <Heading level={2}>進料</Heading>
         <List hasDividers reorderable={reorder('material')}>
           {report.standaloneMaterialEntries.map((entry) => {
-            const trade = entry.connectedTradeSectionId ? appState.daily.trade(entry.connectedTradeSectionId) : null;
+            const trade = entry.connectedTradeSectionId ? tradesById.get(entry.connectedTradeSectionId) : null;
             return <ListItem key={entry.id} itemKey={entry.id} data-material={entry.id} swipe={swipe('material')}
               label={`${entry.materialTypeSnapshot} ${entry.itemName} ${entry.quantity} ${entry.unit} ${entry.supplierNameSnapshot}`}
               description={trade ? `已連接：${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot}` : '未連接'}

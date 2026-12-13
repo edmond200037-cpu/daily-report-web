@@ -15,18 +15,31 @@ export function clearWorkItemDetails(work: WorkItem): void {
   work.startFloorNormalized = null; work.endFloorNormalized = null;
   work.locationId = null; work.locationTextSnapshot = ''; work.note = '';
 }
+const compareSuggestionUse = (a: NamedMemory, b: NamedMemory): number => b.usageCount - a.usageCount
+  || (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? '') || a.id.localeCompare(b.id);
+const compareConfirmation = (a: NamedMemory, b: NamedMemory): number =>
+  Number(b.status === 'confirmed') - Number(a.status === 'confirmed');
+
 export function workSuggestions(trade: TradeSection, tasks: NamedMemory[], value: string, editing = false): NamedMemory[] {
-  const added = new Set(trade.workItems.map((work) => normalizeName(work.taskTextSnapshot)));
-  const choices = new Map<string, NamedMemory>();
-  const ranked = tasks.slice().sort((a, b) => Number(b.status === 'confirmed') - Number(a.status === 'confirmed')
-    || b.usageCount - a.usageCount || (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? '') || a.id.localeCompare(b.id));
-  for (const row of ranked) {
+  const added = editing ? null : new Set(trade.workItems.map((work) => normalizeName(work.taskTextSnapshot)));
+  const query = normalizeName(value);
+  const choices = new Map<string, { row: NamedMemory; index: number }>();
+
+  // Do not rank the full cross-trade memory list on every key stroke. Choose the
+  // preferred row for each matching normalized name, then rank only those winners.
+  for (const [index, row] of tasks.entries()) {
+    if (row.tradeTypeId !== trade.tradeTypeId) continue;
     const name = normalizeName(row.name);
-    if (row.tradeTypeId === trade.tradeTypeId && name && name.includes(normalizeName(value))
-      && (editing || !added.has(name)) && !choices.has(name)) choices.set(name, row);
+    if (!name || !name.includes(query) || added?.has(name)) continue;
+    const previous = choices.get(name);
+    if (!previous || (compareConfirmation(row, previous.row) || compareSuggestionUse(row, previous.row)) < 0) {
+      choices.set(name, { row, index });
+    }
   }
-  return [...choices.values()].sort((a, b) => b.usageCount - a.usageCount
-    || (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? '') || a.id.localeCompare(b.id)).slice(0, 6);
+  // The old second sort was stable: confirmation and input order break exact usage ties.
+  return [...choices.values()].sort((a, b) =>
+    compareSuggestionUse(a.row, b.row) || compareConfirmation(a.row, b.row) || a.index - b.index,
+  ).slice(0, 6).map(({ row }) => row);
 }
 export function locationChipText(start: string, end: string, location: string): string {
   const floors = start && end && end !== start ? `${start}–${end}` : start || end;
