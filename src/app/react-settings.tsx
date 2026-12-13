@@ -14,12 +14,12 @@ import { sectionLabels, memoryCandidateLabels, floorRangeText, debugSnapshot } f
 import { groupMemoryCandidates, confirmationSelection, rejectionSelection, memoryCandidateImpact } from '../settings/memory-review';
 import { APP_VERSION } from '../version';
 import { MasterAddPopup } from './react-master-detail-sheet';
-import { normalizeSearch } from './shell';
+import { normalizeSearch, preStyle } from './shell';
 import { isReadOnlySite } from './sync-runtime';
 import { ReadOnlyNotice } from './react-read-only';
 import { saveTradeSettings, saveMaterialTypeSettings } from '../settings/settings-actions';
 
-export const preStyle = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' } as const;
+export { preStyle } from './shell';
 export function SettingsFrame({ title, children, home = false, showReadOnlyNotice = false }: { title: string; children: ReactNode; home?: boolean; showReadOnlyNotice?: boolean }) {
   return <VStack as="main" padding={4} gap={4} inert={appState.workspaceSwitching || appState.dateSwitching}>
     <Heading level={1}>{title}</Heading>

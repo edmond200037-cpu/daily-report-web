@@ -148,7 +148,7 @@ describe('共用工地帳號頁', () => {
 
   it('共用工地使用設定子頁頁首，並由設定首頁進入', () => {
     expect(main).toContain('mountSettingsPage()');
-    expect(main).toContain('renderAccountLoaded');
+    expect(main).toContain('<AccountRoute');
     expect(main).toContain("normalized === '#settings/account'");
     expect(main).toContain("if (location.hash === '#account') { history.replaceState(null, '', '#settings/account'); return renderApp(); }");
   });
@@ -167,9 +167,11 @@ describe('共用工地帳號頁', () => {
   });
 
   it('點共用工地先渲染載入骨架，背景讀取完成才替換資料', () => {
-    expect(main).toContain("if (route.module === 'account') { if (route.page === 'debug') appState.settingsDebug = await databaseSummary(); if (token !== appState.renderToken) return; renderAccountLoading(); void refreshAccount(() =>");
-    expect(main).toContain('renderAccountLoading');
-    expect(main).toContain('token !== appState.renderToken || parseRoute(location.hash).module !== \'account\'');
+    const application = readFileSync('src/app/application.ts', 'utf8');
+    const accountRoute = application.slice(application.indexOf("if (route.module === 'account')"), application.indexOf('accountLoad ??='));
+    expect(accountRoute).toMatch(/await Promise\.all\(\[\s*loadSettingsRoute\(\)[\s\S]*?if \(!isCurrent\(\)\) return;[\s\S]*?settings\.mountSettingsPage\(\);\s*void refreshAccount/);
+    expect(accountRoute).toContain('if (isCurrent()) notifyReact()');
+    expect(application).toContain('token === appState.renderToken && hash === location.hash');
     expect(main).toContain("button.dataset.accountAction === 'retry-load-account'");
     expect(main).toContain('15_000 - (started - appState.accountLoadStartedAt)');
     expect(main).toContain('appState.accountLoadCoreReady = true;');

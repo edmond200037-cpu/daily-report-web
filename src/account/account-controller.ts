@@ -3,7 +3,6 @@ import { listAccessibleSites, listPendingJoinRequests, listSiteMembers, listSite
 import { clearLeftSiteCache } from '../data/local/leave-site-cache';
 import { withWorkspaceLock } from '../sync/workspace-lock';
 import { selectActiveSharedSite, loadSharedContext, cacheActiveSiteRole } from '../data/local/shared-context';
-import { mountSettingsPage } from '../app/react-settings-route';
 import { confirmAction } from '../app/react-confirm';
 import { notifyReact } from '../app/react-store';
 import { withAccountDeadline, AccountLoadTimeoutError } from './load-timeout';
@@ -196,8 +195,6 @@ export async function refreshAccount(onProgress?: () => void): Promise<void> {
     onProgress?.();
   }
 }
-export function renderAccountLoading(): void { mountSettingsPage(); }
-export function renderAccountLoaded(): void { mountSettingsPage(); }
 export function bindAccountEvents(): void {
   app.addEventListener('click', handleAccountClick);
   app.addEventListener('submit', handleAccountSubmit);
@@ -262,8 +259,8 @@ export async function handleAccountClick(event: MouseEvent): Promise<void> {
       await leaveSharedSite(button.dataset.siteId);
     }
     if (button.dataset.accountAction === 'retry-load-account') {
-      const token = ++appState.renderToken; renderAccountLoading();
-      await refreshAccount(() => { if (token !== appState.renderToken || parseRoute(location.hash).module !== 'account') return; if (appState.accountLoadCoreReady) renderAccountLoaded(); else renderAccountLoading(); });
+      const token = ++appState.renderToken; notifyReact();
+      await refreshAccount(() => { if (token !== appState.renderToken || parseRoute(location.hash).module !== 'account') return; notifyReact(); });
       return;
     }
     if (button.dataset.accountAction === 'load-conflict-reviews' && appState.accountAuth.user && appState.accountActiveSiteId) {
@@ -281,7 +278,7 @@ export async function handleAccountClick(event: MouseEvent): Promise<void> {
         if (token !== appState.renderToken || parseRoute(location.hash).module !== 'account') return;
         appState.accountError = `讀取衝突明細失敗：${error instanceof Error ? error.message : '未知錯誤'}。本機操作仍保留。`;
       }
-      renderAccountLoaded();
+      notifyReact();
       return;
     }
     if (button.dataset.accountAction === 'copy-join-code' && button.dataset.siteId) {

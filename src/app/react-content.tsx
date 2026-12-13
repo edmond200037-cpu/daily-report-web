@@ -26,3 +26,7 @@ export function unmountContent() {
 export function mountError(summary: string) {
   mountContent(<VStack padding={4} gap={4}><Heading level={1}>無法開啟工作內容</Heading><Text role="alert">{summary}</Text><Button label="返回施工日報" href="#daily" size="lg" /><Button label="重新載入" size="lg" onClick={() => location.reload()} /></VStack>);
 }
+
+export function mountRouteLoading() {
+  mountContent(<VStack padding={4} gap={4}><Text role="status">正在載入工作內容…</Text></VStack>);
+}

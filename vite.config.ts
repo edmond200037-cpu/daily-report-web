@@ -36,7 +36,8 @@ export default defineConfig({
         manualChunks(id: string) {
           if (!id.includes('node_modules')) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react';
-          if (id.includes('@astryxdesign')) return 'vendor-astryx';
+          // Astryx follows Rollup's route graph; forcing all components into one
+          // vendor file pulls water/settings-only components into the daily entry.
           if (id.includes('@supabase')) return 'vendor-supabase';
           return undefined;
         },

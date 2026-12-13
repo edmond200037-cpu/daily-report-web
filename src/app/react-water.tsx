@@ -19,7 +19,7 @@ import { useAppVersion, notifyReact } from './react-store';
 import { isReadOnlySite } from './sync-runtime';
 import { ReadOnlyNotice } from './react-read-only';
 import { selectSharedSiteFromWorkspace } from '../account/account-controller';
-import { preStyle } from './react-settings';
+import { preStyle } from './shell';
 export type WaterReading = { pointId: string; pointNameSnapshot: string; value: string | number; change?: number | null; sourceChange?: number | null };
 export type WaterLog = { id: string; measuredAt: string; battery: string; readings: WaterReading[] };
 export type WaterViewController = { logs: WaterLog[]; editing: WaterLog; mode: string; expandedHistoryId: string | null; outputOpen: boolean; importFeedback: string[]; handleInput(target: HTMLElement): Promise<void>; handleAction(action: string, id?: string): Promise<void>; preview(): string };

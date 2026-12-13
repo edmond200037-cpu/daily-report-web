@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
-import { transpileModule, ScriptTarget } from 'typescript';
+import { createSourceFile, isExpressionStatement, transpileModule, ScriptTarget } from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 
 const source = readFileSync(new URL('../../src/app/application.ts', import.meta.url), 'utf8');
 function listener(name: string, dependencies: Record<string, unknown>) {
   let handler!: (event: { preventDefault: () => void; returnValue: string }) => void | Promise<void>;
-  const line = source.split('\n').find((value) => value.startsWith(`window.addEventListener('${name}'`))!;
-  const js = transpileModule(line, { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
+  const document = createSourceFile('application.ts', source, ScriptTarget.ES2022);
+  const registration = document.statements.find(node => isExpressionStatement(node)
+    && node.getText(document).startsWith(`window.addEventListener('${name}'`));
+  if (!registration) throw new Error(`Listener not found: ${name}`);
+  const js = transpileModule(`let navigationAttempt = 0;\n${registration.getText(document)}`, { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
   const window = { addEventListener: (_: string, callback: typeof handler) => { handler = callback; } };
   new Function('window', ...Object.keys(dependencies), js)(window, ...Object.values(dependencies));
   return handler;
@@ -35,5 +38,23 @@ describe('日報離頁保存防護', () => {
     expect(flush).toHaveBeenCalledTimes(1); expect(renderApp).not.toHaveBeenCalled();
     reject(new Error('保存失敗')); await pending;
     expect(renderApp).toHaveBeenCalledTimes(1);
+  });
+
+  it('水位 flush 尚未完成時切到設定，舊導覽不得再觸發 render', async () => {
+    let finish!: () => void;
+    const location = { hash: '#water-level' };
+    const renderApp = vi.fn();
+    const handle = listener('hashchange', {
+      appState: { daily: { flush: () => new Promise<void>(resolve => { finish = resolve; }) } },
+      location, parseRoute: () => ({ module: location.hash === '#water-level' ? 'water-level' : 'settings' }), renderApp,
+    });
+    const event = { preventDefault: vi.fn(), returnValue: '' };
+    const pending = handle(event);
+    location.hash = '#settings';
+    await handle(event);
+    expect(renderApp).toHaveBeenCalledOnce();
+    finish();
+    await pending;
+    expect(renderApp).toHaveBeenCalledOnce();
   });
 });
