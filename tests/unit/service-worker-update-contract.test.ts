@@ -16,7 +16,8 @@ describe('injectManifest prompt 更新契約', () => {
   it('前端將等待切換與實際錯誤分開，並只在新版控制後重載', () => {
     expect(main).toContain("'新版仍在等待套用'");
     expect(main).toContain("transitionPwaUpdateState(appState.pwaUpdateState, 'waiting')");
-    expect(main).toContain('onNeedReload: () =>');
+    expect(main).toContain('trackRequestedPwaUpdate(navigator.serviceWorker,');
+    expect(main).toContain('onNeedReload: () => {}');
     expect(main).toContain('sessionStorage.setItem(PWA_UPDATE_SUCCESS_MARKER, \'1\')');
     expect(main).toContain('onRegisterError: () =>');
     expect(main).toContain('clearPwaUpdateTimeout()');

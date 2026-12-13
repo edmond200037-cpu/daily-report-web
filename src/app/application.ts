@@ -3,6 +3,7 @@ import { mountReactShell } from './react-shell';
 import { notifyReact } from './react-store';
 import { mountDailyInputs, unmountDailyInputs } from './react-daily-inputs';
 import { registerSW } from 'virtual:pwa-register';
+import { trackRequestedPwaUpdate } from '../pwa/update-registration';
 import { transitionPwaUpdateState, PWA_UPDATE_SUCCESS_MARKER } from '../pwa/update-state';
 import { DailyController } from '../daily/daily-controller';
 import { databaseSummary, listRecentFinalizedReports, linkLegacyMaterialTypes, loadDailyDraft, pruneExpiredReports } from '../data/daily-repository';
@@ -221,27 +222,30 @@ async function bootstrap(): Promise<void> {
       void renderApp();
     }, 5_000);
   }
-  if (import.meta.env.PROD) appState.applyPwaUpdate = registerSW({
-    onNeedRefresh: () => {
-      if (appState.workspaceLoadError) return;
-      appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'available');
-      void renderApp();
-    },
-    onNeedReload: () => {
-      if (appState.workspaceLoadError) return;
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    appState.applyPwaUpdate = trackRequestedPwaUpdate(navigator.serviceWorker, () => {
+      if (appState.workspaceLoadError || (appState.pwaUpdateState !== 'applying' && appState.pwaUpdateState !== 'waiting')) return;
       clearPwaUpdateTimeout();
-      if (appState.pwaUpdateState === 'applying' || appState.pwaUpdateState === 'waiting') {
-        try { sessionStorage.setItem(PWA_UPDATE_SUCCESS_MARKER, '1'); window.location.reload(); }
-        catch { appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'failed'); void renderApp(); }
-      } else window.location.reload();
-    },
-    onRegisterError: () => {
-      if (appState.workspaceLoadError) return;
-      clearPwaUpdateTimeout();
-      appState.pwaUpdateState = transitionPwaUpdateState('applying', 'failed');
-      void renderApp();
-    },
-  });
+      try { sessionStorage.setItem(PWA_UPDATE_SUCCESS_MARKER, '1'); window.location.reload(); }
+      catch { appState.pwaUpdateState = transitionPwaUpdateState('applying', 'failed'); void renderApp(); }
+    });
+    registerSW({
+      onNeedRefresh: () => {
+        if (appState.workspaceLoadError) return;
+        appState.pwaUpdateState = transitionPwaUpdateState(appState.pwaUpdateState, 'available');
+        void renderApp();
+      },
+      // Suppress Workbox's default reload. The native listener above handles
+      // both first-install tabs and previously controlled tabs exactly once.
+      onNeedReload: () => {},
+      onRegisterError: () => {
+        if (appState.workspaceLoadError) return;
+        clearPwaUpdateTimeout();
+        appState.pwaUpdateState = transitionPwaUpdateState('applying', 'failed');
+        void renderApp();
+      },
+    });
+  }
 }
 void pruneExpiredReports().catch((error) => console.warn('清理過期日報失敗。', error));
 bootstrap().then(scheduleBackgroundSync).catch(() => { mountError(appState.workspaceLoadError || '請確認瀏覽器允許本機資料儲存。'); });
