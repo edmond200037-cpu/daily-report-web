@@ -10,8 +10,17 @@ import { formatSafetyCardReport } from '../../src/daily/safety-card-formatter';
 import { handleDailyAction } from '../../src/daily/views/daily-events';
 import { finalizeDailyReport } from '../../src/data/daily-repository';
 import { commitInputMemories } from '../../src/daily/views/daily-entry';
+import { buildFieldMutations } from '../../src/sync/field-mutations';
+import { renderApp } from '../../src/main';
 
-const controls = vi.hoisted(() => ({ inputs: new Map(), buttons: new Map() }));
+const controls = vi.hoisted(() => ({ inputs: new Map(), buttons: new Map(), collapsibles: [] as Array<ComponentProps<typeof import('@astryxdesign/core/Collapsible').Collapsible>> }));
+vi.mock('@astryxdesign/core/Collapsible', async (original) => {
+  const { Collapsible } = await original<typeof import('@astryxdesign/core/Collapsible')>();
+  return { Collapsible: (props: ComponentProps<typeof Collapsible>) => {
+    controls.collapsibles.push(props);
+    return createElement(Collapsible, props);
+  } };
+});
 vi.mock('@astryxdesign/core/TextInput', async (original) => {
   const { TextInput } = await original<typeof import('@astryxdesign/core/TextInput')>();
   return { TextInput: (props: ComponentProps<typeof TextInput>) => {
@@ -51,6 +60,8 @@ const copy = () => controls.buttons.get('複製職安卡');
 const command = () => ({ dataset: { dailyAction: 'copy-safety-card' } }) as unknown as HTMLElement;
 
 beforeEach(() => {
+  controls.collapsibles.length = 0;
+  appState.safetyCardExpandedTradeId = null;
   controls.inputs.clear(); controls.buttons.clear();
   vi.stubGlobal('window', { setTimeout: vi.fn(), clearTimeout: vi.fn(), dispatchEvent: vi.fn() });
   vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
@@ -60,6 +71,45 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('職安卡填寫與複製介面', () => {
+  it('預設收合，摘要與錯誤可見，切換只改 UI，不保存或產生 mutation', () => {
+    const trade = setup();
+    const before = structuredClone(appState.daily.report);
+    const saveState = appState.dailySaveState;
+    const update = vi.spyOn(appState.daily, 'update');
+    const flush = vi.spyOn(appState.daily, 'flush');
+    expect(controls.collapsibles.at(-1)?.isOpen).toBe(false);
+    expect(renderToStaticMarkup(<DailyInputs />)).toContain('職安卡 2/3・組模');
+    controls.collapsibles.at(-1)!.onOpenChange!(true);
+    expect(appState.safetyCardExpandedTradeId).toBe(trade.id);
+    renderToStaticMarkup(<DailyInputs />);
+    expect(controls.collapsibles.at(-1)?.isOpen).toBe(true);
+    controls.collapsibles.at(-1)!.onOpenChange!(false);
+    expect(appState.safetyCardExpandedTradeId).toBeNull();
+    expect(appState.daily.report).toEqual(before);
+    expect(buildFieldMutations('daily', { ...before }, { ...appState.daily.report })).toEqual([]);
+    expect(appState.dailySaveState).toBe(saveState);
+    expect(update).not.toHaveBeenCalled(); expect(flush).not.toHaveBeenCalled();
+    trade.safetyCardHolders = '';
+    expect(renderToStaticMarkup(<DailyInputs />)).toContain('職安卡 未調查');
+    trade.safetyCardHolders = '4';
+    expect(renderToStaticMarkup(<DailyInputs />)).toContain('職安卡取得人數不可超過施工人數。');
+    trade.workerCount = '1.5';
+    expect(() => renderToStaticMarkup(<DailyInputs />)).not.toThrow();
+  });
+
+  it('預覽填寫先展開，再指定 finalFocusRef 的欄位', async () => {
+    const trade = setup('');
+    renderReview();
+    const input = { scrollIntoView: vi.fn(), focus: vi.fn() };
+    Object.assign(app, { querySelector: vi.fn(() => {
+      expect(appState.safetyCardExpandedTradeId).toBe(trade.id);
+      return input;
+    }) });
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
+    vi.stubGlobal('document', { activeElement: input, createElement: () => ({ dataset: {} }) });
+    await controls.buttons.get('填寫').clickAction();
+    expect(input.focus).toHaveBeenCalled();
+  });
   it('欄位在原三欄之後，數字鍵盤、大尺寸、說明與 data 選擇器正確，改值維持完成', () => {
     const trade = setup();
     const input = controls.inputs.get('職安卡取得人數');
@@ -155,6 +205,9 @@ describe('職安卡填寫與複製介面', () => {
     vi.stubGlobal('CSS', { escape: (value: string) => value });
     vi.stubGlobal('document', { activeElement: input });
     const button = { dataset: { dailyAction: 'fix-entry', id: trade.id, field: 'safetyCardHolders' } } as unknown as HTMLElement;
+    vi.mocked(renderApp).mockImplementationOnce(async () => {
+      expect(appState.safetyCardExpandedTradeId).toBe(trade.id);
+    });
     await handleDailyAction(button, button);
     expect(appState.daily.expandedId).toBe(trade.id);
     expect(querySelector).toHaveBeenCalledWith(`[data-trade-editor="${trade.id}"] [data-daily-field="safetyCardHolders"]`);

@@ -48,11 +48,11 @@ function SiteNameInput({ source, isDisabled }: { source: SearchSource; isDisable
     onCommit={(typed) => { const name = typed.trim(); if (name && name !== current) void selectDailySite(name); }} onPick={(item) => { setText(item.label); void selectDailySite(item.label); }} />;
 }
 
-export function DailyDateNotices({ pending, carried, editorTarget }: { pending: boolean; carried: boolean; editorTarget?: HTMLElement | null }) {
+export function DailyDateNotices({ pending, carried, contactsApplied = 0, editorTarget }: { pending: boolean; carried: boolean; contactsApplied?: number; editorTarget?: HTMLElement | null }) {
   const hint = <Text type="supporting" display="block" role="status">已是新的一天，關閉後切換</Text>;
   return <>
     {pending && (editorTarget ? createPortal(hint, editorTarget) : hint)}
-    {carried && <Text type="supporting" role="status">已帶入前一天的工種與工項，請確認樓層</Text>}
+    {carried && <Text type="supporting" role="status">{contactsApplied > 0 ? '已帶入工種與工項，並加入今日預定的聯絡事項，請確認樓層與人數' : '已帶入前一天的工種與工項，請確認樓層'}</Text>}
   </>;
 }
 
@@ -85,7 +85,7 @@ export function DailyContext() {
       <VStack style={{ flexShrink: 0 }}><Button label="變更" size="lg" variant="ghost" onClick={() => setOpen(true)} /></VStack>
     </HStack>
     {needsSite && siteField}
-    <DailyDateNotices pending={automaticDateNotice.pending} carried={automaticDateNotice.carried} editorTarget={editorNoticeTarget} />
+    <DailyDateNotices pending={automaticDateNotice.pending} carried={automaticDateNotice.carried} contactsApplied={automaticDateNotice.contactsApplied} editorTarget={editorNoticeTarget} />
     <BottomSheet label="日報設定" isOpen={open} onOpenChange={setOpen} height="hug" padding={4}>
       <VStack gap={4}>
         <Heading level={2}>日報設定</Heading>
@@ -136,6 +136,7 @@ export function DailyReview() {
           return <ListItem key={trade.id} label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot}`}
             description={issue.message}
             endContent={!isReadOnlySite() && <Button label="填寫" data-daily-action="fix-entry" data-id={trade.id} data-field="safetyCardHolders" size="lg" isDisabled={locked || isReadOnlySite()} clickAction={async () => {
+              appState.safetyCardExpandedTradeId = trade.id;
               await dispatchDailyAction('fix-entry', trade.id, 'safetyCardHolders');
               finalFocusRef.current = app.querySelector<HTMLElement>(`[data-trade-editor="${CSS.escape(trade.id)}"] [data-daily-field="safetyCardHolders"]`);
               changeOpen(false);

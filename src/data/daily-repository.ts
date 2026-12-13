@@ -88,6 +88,9 @@ export async function loadDailyDraftForDate(reportDate: string): Promise<DailyRe
 }
 /** Calendar order, within the active user/site partition; editing an older day does not make it the source. */
 export async function loadPreviousDailyDraft(reportDate: string): Promise<DailyReportV3 | undefined> {
+  return (await loadEarlierDailyDrafts(reportDate))[0];
+}
+export async function loadEarlierDailyDrafts(reportDate: string): Promise<DailyReportV3[]> {
   const scope = await loadActiveSharedScope(); const database = await db();
   try {
     const tx = database.transaction(['draft_partitions', 'live_report_draft']);
@@ -95,11 +98,12 @@ export async function loadPreviousDailyDraft(reportDate: string): Promise<DailyR
     const rows = partitions.filter((row) => row.reportDate < reportDate && (scope
       ? row.userId === scope.userId && row.siteId === scope.siteId
       : (row.id === 'local' || row.id.startsWith('local:')) && !row.report.shared));
-    const previous = rows.sort((a, b) => b.reportDate.localeCompare(a.reportDate) || b.updatedAt.localeCompare(a.updatedAt))[0];
-    if (previous) return normalizeDraft(structuredClone(previous.report));
-    if (scope) return undefined;
+    const reports = rows.sort((a, b) => b.reportDate.localeCompare(a.reportDate) || b.updatedAt.localeCompare(a.updatedAt))
+      .map((row) => normalizeDraft(structuredClone(row.report))!);
+    if (scope || reports.length) return reports;
     const legacy = await request(tx.objectStore('live_report_draft').get('current')) as DailyReportV3 | undefined;
-    return legacy && !legacy.shared && legacy.date < reportDate ? normalizeDraft(legacy) : undefined;
+    if (legacy && !legacy.shared && legacy.date < reportDate) reports.push(normalizeDraft(structuredClone(legacy))!);
+    return reports;
   } finally { database.close(); }
 }
 export async function saveDailyDraft(report: DailyReportV3, baseline?: DailyReportV3): Promise<DailyReportV3> {

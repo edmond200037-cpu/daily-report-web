@@ -105,7 +105,7 @@
           "monotonic": true,
           "minimumAdjacentDeltaE": 4.192422366335136,
           "maximumAdjacentDeltaE": 19.06937790406343,
-          "maximumHueDrift": 14.46795643413327,
+          "maximumHueDrift": 14.467956434133328,
           "hueIdentityRisk": null,
           "gamutMappedStops": [
             10,
@@ -188,7 +188,7 @@
           "Accent",
           "Danger"
         ],
-        "minimumFamilyDeltaE": 10.686927310523242,
+        "minimumFamilyDeltaE": 10.68692731052324,
         "strongestFamily": "Danger",
         "weakestFamily": "Accent",
         "chromaRatio": 1.5402471413460657

@@ -1,4 +1,4 @@
-import { loadDailyDraftForDate, loadPreviousDailyDraft } from '../data/daily-repository';
+import { loadDailyDraftForDate, loadEarlierDailyDrafts, loadPreviousDailyDraft } from '../data/daily-repository';
 import { createDailyDraft } from '../domain/daily';
 import { localToday } from '../format/date-format';
 import { createAutoDateRollover } from '../daily/auto-date';
@@ -11,7 +11,7 @@ import { isReadOnlySite, scheduleBackgroundSync, refreshDailySyncStatus } from '
 import { readOnlyDailyActions } from '../daily/views/daily-view';
 import { persistEntryDraft, capturePendingWork, showEntrySaveError } from '../daily/views/daily-entry';
 import { notifyReact } from './react-store';
-export const automaticDateNotice = { pending: false, carried: false };
+export const automaticDateNotice = { pending: false, carried: false, contactsApplied: 0 };
 export function activeDailyEditorDialog(): HTMLElement | undefined {
   return [...document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"][aria-modal="true"]')].find((dialog) => {
     const label = dialog.getAttribute('aria-label') ?? dialog.getAttribute('aria-labelledby')?.split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ') ?? '';
@@ -37,18 +37,21 @@ export async function switchDailyDate(nextDate: string, automatic = false): Prom
     persistEntryDraft();
     if (!isReadOnlySite()) { capturePendingWork(); await appState.daily.flush(); }
     automaticDateNotice.carried = false;
+    automaticDateNotice.contactsApplied = 0;
     if (automatic) {
       const scope = await loadActiveSharedScope();
       const prepared = await prepareTodayDraft(nextDate, {
         loadToday: () => loadDailyDraftForDate(nextDate),
         loadPrevious: () => loadPreviousDailyDraft(nextDate),
+        loadEarlier: () => loadEarlierDailyDrafts(nextDate),
         pull: scope && navigator.onLine ? () => runSyncOnce(scope, false) : undefined,
       });
       appState.daily.replaceReport(prepared.report);
-      if (prepared.carried.length && !isReadOnlySite()) {
+      if ((prepared.carried.length || prepared.contactsApplied > 0) && !isReadOnlySite()) {
         appState.daily.update(() => { appState.daily.report.tradeSections = prepared.carried; });
         await appState.daily.flush();
         automaticDateNotice.carried = true;
+        automaticDateNotice.contactsApplied = prepared.contactsApplied;
         window.setTimeout(() => { automaticDateNotice.carried = false; notifyReact(); }, 8_000);
       }
     } else appState.daily.replaceReport((await loadDailyDraftForDate(nextDate)) ?? createDailyDraft(null, '', nextDate));

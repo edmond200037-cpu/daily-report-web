@@ -585,6 +585,15 @@ export const sitePaperTheme = {
       "base": {
         "minHeight": "44px"
       }
+    },
+    "toggle-button": {
+      "base": {
+        "border": "var(--border-width) solid var(--color-text-secondary)"
+      },
+      "isPressed:true": {
+        "backgroundColor": "var(--color-accent)",
+        "color": "var(--color-on-accent)"
+      }
     }
   },
   __onDark: {

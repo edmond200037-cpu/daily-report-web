@@ -50,6 +50,7 @@ class AppState {
   workItemComposerComposing = false;
   renderToken = 0;
   dailyPreviewOpen = false;
+  safetyCardExpandedTradeId: string | null = null;
   dailyBasicsExpanded = false;
   justAddedEntry: { kind: 'trade' | 'special'; id: string } | null = null;
   dailyCopyFeedback = '';

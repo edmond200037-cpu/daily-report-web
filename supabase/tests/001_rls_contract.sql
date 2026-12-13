@@ -1,6 +1,6 @@
 begin;
 
-select plan(25);
+select plan(45);
 select has_table('public', 'site_members', 'site_members exists');
 select has_table('public', 'daily_drafts', 'daily_drafts exists');
 select has_table('public', 'memory_entries', 'memory_entries exists');
@@ -27,6 +27,24 @@ select function_privs_are('public', 'audit_assert_changes', array['text','jsonb'
 select lives_ok($$select public.audit_assert_changes('daily', '[{"collection":"workItems","op":"upsert","parentId":"t1","id":"w1","value":{"id":"w1","buildingRaw":"A"}}]'::jsonb)$$, 'work upsert allows building');
 select lives_ok($$select public.audit_assert_changes('daily', '[{"collection":"workItems","op":"set","parentId":"t1","id":"w1","field":"buildingRaw","value":"2"}]'::jsonb)$$, 'work field set allows building');
 select throws_ok($$select public.audit_assert_changes('daily', '[{"collection":"workItems","op":"set","parentId":"t1","id":"w1","field":"buildingRaw","value":2}]'::jsonb)$$, '22023', 'expected text', 'building rejects non-text');
+
+select lives_ok(format($sql$select public.audit_assert_changes('daily', %L::jsonb)$sql$,
+  jsonb_build_array(jsonb_build_object('collection','workItems','op','upsert','parentId','t1','id','w1','value',jsonb_build_object('id','w1','safetyCard',flag)))::text),
+  'work upsert allows safetyCard ' || flag::text)
+from (values (true), (false)) as flags(flag);
+select lives_ok(format($sql$select public.audit_assert_changes('daily', %L::jsonb)$sql$,
+  jsonb_build_array(jsonb_build_object('collection','workItems','op','set','parentId','t1','id','w1','field','safetyCard','value',flag))::text),
+  'work set allows safetyCard ' || flag::text)
+from (values (true), (false)) as flags(flag);
+select throws_ok(format($sql$select public.audit_assert_changes('daily', %L::jsonb)$sql$,
+  jsonb_build_array(jsonb_build_object('collection','workItems','op',operation,'parentId','t1','id','w1') ||
+    case when operation='upsert' then jsonb_build_object('value',jsonb_build_object('id','w1','safetyCard',bad))
+    else jsonb_build_object('field','safetyCard','value',bad) end)::text),
+  '22023', 'expected boolean', operation || ' rejects non-boolean safetyCard ' || bad::text)
+from (values ('"true"'::jsonb), ('"false"'::jsonb), ('""'::jsonb), ('0'::jsonb), ('null'::jsonb), ('[]'::jsonb), ('{}'::jsonb)) as invalid(bad)
+cross join (values ('upsert'), ('set')) as operations(operation);
+select lives_ok($$select public.audit_assert_changes('daily', '[{"collection":"tradeSections","op":"upsert","id":"t1","value":{"id":"t1","workItems":[{"id":"w1","safetyCard":true}]}}]'::jsonb)$$, 'nested work upsert allows boolean safetyCard');
+select throws_ok($$select public.audit_assert_changes('daily', '[{"collection":"tradeSections","op":"upsert","id":"t1","value":{"id":"t1","workItems":[{"id":"w1","safetyCard":"true"}]}}]'::jsonb)$$, '22023', 'expected boolean', 'nested work upsert rejects non-boolean safetyCard');
 
 select * from finish();
 rollback;
