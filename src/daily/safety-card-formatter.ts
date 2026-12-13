@@ -37,7 +37,8 @@ export function formatSafetyCardReport(report: DailyReportV3): string {
       return [`${tasks}(${trade.workerCount}工-${result})。`];
     });
     if (!items.length) return [];
-    const title = /(?:工|工班)$/.test(group.title) ? group.title : `${group.title}工班`;
+    const name = group.title.replace(/工程$/, '');
+    const title = /(?:工|工班)$/.test(name) ? name : `${name}工班`;
     return [`${title}:\n${items.join('\n')}`];
   });
   if (!groups.length) return '';

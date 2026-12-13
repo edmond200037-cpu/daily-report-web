@@ -155,6 +155,11 @@ describe('職安卡輸出', () => {
     expect(draft).toEqual(before);
   });
 
+  it('工種名稱的「工程」換成「工班」，雜工工程只寫雜工', () => {
+    expect(formatSafetyCardReport(report(trade('鋼筋工程', ['綁紮'], '2', '2')))).toBe('測試工地:12/08(二)\n職安卡:\n\n鋼筋工班:\n綁紮(2工-2工已取得)。');
+    expect(formatSafetyCardReport(report(trade('雜工工程', ['清潔'], '2', '0')))).toBe('測試工地:12/08(二)\n職安卡:\n\n雜工:\n清潔(2工-2工未取得)。');
+  });
+
   it('依分組模型排序、省略無效項與空工班且不編號', () => {
     const draft = report(
       trade('泥作', ['未調查'], '2'), trade('石材', ['非法'], '2', '3'),
