@@ -11,10 +11,10 @@ export type FieldMutation =
 
 const ignored = new Set(['id', 'createdAt', 'updatedAt', 'change']);
 const collections: Record<string, string[]> = {
-  daily: ['tradeSections', 'standaloneMaterialEntries', 'supplies', 'contacts', 'specialItems'],
+  daily: ['tradeSections', 'standaloneMaterialEntries', 'supplies', 'contacts', 'specialItems', 'safetyCards'],
   water: ['points', 'logs'],
 };
-const nested: Record<string, string[]> = { tradeSections: ['workItems'], logs: ['readings'] };
+const nested: Record<string, string[]> = { tradeSections: ['workItems'], safetyCards: ['safetyRoles'], logs: ['readings'] };
 const stableId = (row: Record<string, unknown>, collection: string): string =>
   String(collection === 'readings' ? row.pointId : row.id);
 
@@ -69,7 +69,8 @@ export function conflictingFieldMutations(local: FieldMutation[], incoming: Fiel
 
 function findCollection(root: Record<string, unknown>, collection: string, parentId?: string): Record<string, unknown>[] {
   if (collection === '$document') return [];
-  const top = collection === 'workItems' ? 'tradeSections' : collection === 'readings' ? 'logs' : collection;
+  const top = collection === 'workItems' ? 'tradeSections' : collection === 'safetyRoles' ? 'safetyCards' : collection === 'readings' ? 'logs' : collection;
+  root[top] ??= []; // older snapshots lack newer collections (e.g. safetyCards)
   const rootList = records(root[top]);
   if (!parentId) return rootList;
   const parent = rootList.find((row) => String(row.id) === parentId);

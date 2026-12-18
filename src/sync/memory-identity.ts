@@ -41,16 +41,16 @@ export function alignMemoryEntryIdentity(local: Record<string, unknown>, cloud: 
   if (typeof cloud.id !== 'string') return local;
   return { ...local, id: cloud.id, parent_id: cloud.parent_id,
     payload: { ...(local.payload as Record<string, unknown>), id: cloud.id,
-      ...(local.kind === 'task' || local.kind === 'vendor' ? { tradeTypeId: cloud.parent_id } : local.kind === 'material-item' ? { materialTypeId: cloud.parent_id } : {}) } };
+      ...(local.kind === 'task' || local.kind === 'job-title' || local.kind === 'vendor' ? { tradeTypeId: cloud.parent_id } : local.kind === 'material-item' ? { materialTypeId: cloud.parent_id } : {}) } };
 }
 
 /** Never enqueue an empty or mechanically mixed memory record. */
 export function assertMemoryResolution(value: Record<string, unknown>, entityId: string): void {
   const payload = value.payload as Record<string, unknown> | undefined;
-  const child = value.kind === 'task' || value.kind === 'vendor' || value.kind === 'material-item';
+  const child = value.kind === 'task' || value.kind === 'job-title' || value.kind === 'vendor' || value.kind === 'material-item';
   const parentField = value.kind === 'material-item' ? 'materialTypeId' : 'tradeTypeId';
   const normalized = value.kind === 'material-item' ? `${payload?.fieldType ?? ''}:${payload?.normalizedValue ?? ''}` : payload?.normalizedName;
-  if (value.id !== entityId || !payload || payload.id !== entityId || !['site', 'trade', 'vendor', 'task', 'location', 'material-type', 'material-item', 'template'].includes(String(value.kind)) || typeof value.normalized_name !== 'string' || !value.normalized_name.trim() || value.normalized_name !== normalized ||
+  if (value.id !== entityId || !payload || payload.id !== entityId || !['site', 'trade', 'vendor', 'task', 'job-title', 'location', 'material-type', 'material-item', 'template'].includes(String(value.kind)) || typeof value.normalized_name !== 'string' || !value.normalized_name.trim() || value.normalized_name !== normalized ||
     !['confirmed', 'candidate'].includes(String(value.status)) || (value.kind !== 'template' && payload.status !== value.status) ||
     !Number.isSafeInteger(value.usage_count) || Number(value.usage_count) < 0 || !Number.isSafeInteger(value.finalized_usage_count) || Number(value.finalized_usage_count) < 0 ||
     Number(value.finalized_usage_count) > Number(value.usage_count) ||

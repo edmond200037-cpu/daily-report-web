@@ -142,7 +142,7 @@ describe('設定手動新增材料記憶', () => {
     const backup = await exportMemories();
     expect(backup).toMatchObject({ schemaVersion: 2, exportType: 'memories' });
     expect(Object.keys(backup).sort()).toEqual(['appVersion', 'data', 'exportType', 'exportedAt', 'schemaVersion']);
-    expect(Object.keys(backup.data).sort()).toEqual(['app_settings', 'location_memories', 'material_memory_items', 'material_types', 'sites', 'trade_tasks', 'trade_types', 'trade_vendors']);
+    expect(Object.keys(backup.data).sort()).toEqual(['app_settings', 'location_memories', 'material_memory_items', 'material_types', 'sites', 'trade_job_titles', 'trade_tasks', 'trade_types', 'trade_vendors']);
     expect(backup.data.material_memory_items).toMatchObject([{ value: '包', status: 'confirmed' }]);
     expect(await get('live_report_draft', 'current')).toEqual(draft);
     expect(await get('daily_reports', 'snapshot')).toEqual(snapshot);
