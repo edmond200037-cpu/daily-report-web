@@ -40,7 +40,7 @@ node scripts/db-behavior-tests.mjs   # 隔離 PostgreSQL 行為測試（見 §7�
 | 路徑 | 職責 |
 |---|---|
 | `src/main.ts` | 載入 Astryx 樣式及啟動 React；路由與啟動協調在 src/app/application.ts，介面在 src/app/react-*.tsx|
-| `src/data/db.js` | **唯一**開啟 IndexedDB、schema migration 的入口（`DB_VERSION = 18`）|
+| `src/data/db.js` | **唯一**開啟 IndexedDB、schema migration 的入口（`DB_VERSION = 19`）|
 | `src/data/daily-repository.ts` | 草稿、定稿、記憶、設定的 repository |
 | `src/data/{memory,water}-partition.ts`、`local/shared-context.ts` | 依帳號／工地隔離的本機分區快取 |
 | `src/data/remote/` | Supabase client、site repository |
@@ -70,7 +70,7 @@ node scripts/db-behavior-tests.mjs   # 隔離 PostgreSQL 行為測試（見 §7�
 5. 定稿依 `outputText` 內容指紋去重：指紋相同只再次複製，不新增快照、不重複累加記憶次數；快照與記憶提交必須原子化，任一失敗整次失敗。
 6. 記憶備份（`memories@2`，相容讀 `@1`）**只含可重用主檔**，採合併去重匯入；**絕不**納入或覆蓋草稿、定稿、水位資料。
 7. Service Worker **只快取應用程式資源，絕不快取日報資料**；PWA 更新不得清除 IndexedDB，更新前要 flush 草稿。
-8. 單日事實（人數、進料數量、樓層、日期、備註、特殊事項）**不得**自動寫入記憶；定稿記憶白名單僅限：工地、工種、廠商、工程工項、聯絡施工項目、位置、材料類型／品名／規格／單位／供應商。
+8. 單日事實（人數、進料數量、樓層、日期、備註、特殊事項）**不得**自動寫入記憶；定稿記憶白名單僅限：工地、工種、廠商、工程工項、聯絡施工項目、位置、材料類型／品名／規格／單位／供應商、職安卡職稱（ADR-023）。
 
 ### 記憶規則（現行）
 - 候選記憶以**有效套用事件**去重累計，**第 4 次**自動確認為正式主檔（舊「定稿三次」規則已停用）；人工審核可提前確認。重試、預覽、自動保存不計次。
