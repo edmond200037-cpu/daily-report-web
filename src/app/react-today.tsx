@@ -12,7 +12,6 @@ import { listRecentFinalizedReports } from '../data/daily-repository';
 import { loadLogs } from '../water-level/repository.js';
 import { DEFAULT_HOME_VISIBILITY, effectiveHomeVisibility, loadHomeVisibility } from '../today/home-visibility';
 import { computeTodayStatus, type FinalizedLike, type TodayRow, type WaterLogLike } from '../today/today-status';
-import { formatDate } from '../format/date-format';
 import type { HomeVisibility } from '../today/home-visibility';
 
 interface LoadedData { water: WaterLogLike[]; finalized: FinalizedLike[]; visibility: HomeVisibility }
@@ -49,8 +48,7 @@ export function TodayPage() {
     return () => { alive = false; };
   }, [report.date, report.siteId, switching]);
 
-  const header = <VStack gap={1}><Heading level={1}>{formatDate(report.date)}</Heading>{report.siteNameSnapshot && <Text type="supporting">{report.siteNameSnapshot}</Text>}</VStack>;
-  if (!data || switching) return <VStack gap={4} padding={3}>{header}<Text type="supporting" role="status">讀取中…</Text></VStack>;
+  if (!data || switching) return <VStack gap={4} padding={3}><Text type="supporting" role="status">讀取中…</Text></VStack>;
 
   const status = computeTodayStatus({ report, visibility: effectiveHomeVisibility(data.visibility), waterLogs: data.water, finalized: data.finalized, syncOperations: appState.accountSyncOperations });
   const copy = async () => {
@@ -58,8 +56,8 @@ export function TodayPage() {
     catch { showToast({ body: '複製失敗，請到日報頁手動複製', autoHideDuration: 4000 }); }
   };
   return <VStack gap={4} padding={3}>
-    {header}
-    <Text type="supporting" data-today-progress="">今日進度 {status.done}/{status.total}</Text>
+    {/* 日期與工地由頂部列顯示（WorkspaceFrame），這裡不重複。 */}
+    <Heading level={1} data-today-progress="">今日進度 {status.done}/{status.total}</Heading>
     {status.allDone && <VStack gap={2}><Heading level={2}>今天都完成了</Heading>{status.copyText && <Button label="再次複製日報" size="lg" variant="primary" clickAction={copy} />}</VStack>}
     <TodayRows rows={status.rows} />
     {status.unsynced > 0 && <Text type="supporting">{status.unsynced} 筆未同步</Text>}
