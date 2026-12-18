@@ -12,7 +12,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { Switch } from '@astryxdesign/core/Switch';
+import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { loadNoWorkerCountDefault, saveNoWorkerCountDefault } from '../data/safety-card-memory';
 import { tradeGroupKey } from '../daily/daily-output-model';
 import { SafetyCardSheet, safetyCardMarker } from './react-safety-card-sheet';
@@ -549,11 +549,12 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
               })
             }
           />}
-          <Switch
+          <ToggleButton
             label="不計人數"
-            value={trade.noWorkerCount === true}
+            size="lg"
+            isPressed={trade.noWorkerCount === true}
             isDisabled={locked()}
-            onChange={(value) => {
+            onPressedChange={(value) => {
               edit(() => {
                 if (value) trade.noWorkerCount = true;
                 else delete trade.noWorkerCount;

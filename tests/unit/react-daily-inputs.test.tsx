@@ -28,9 +28,9 @@ const saveDefault = vi.hoisted(() => vi.fn(async () => undefined));
 const openPanel = vi.hoisted(() => vi.fn(() => true));
 const groupIssues = vi.hoisted(() => ({ current: [] as any[] }));
 const groupTotal = vi.hoisted(() => ({ current: 0 }));
-vi.mock('@astryxdesign/core/Switch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@astryxdesign/core/Switch')>();
-  return { Switch: (props: ComponentProps<typeof actual.Switch>) => { switchProps.set(props.label, props); return <actual.Switch {...props} />; } };
+vi.mock('@astryxdesign/core/ToggleButton', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@astryxdesign/core/ToggleButton')>();
+  return { ...actual, ToggleButton: (props: ComponentProps<typeof actual.ToggleButton>) => { switchProps.set(props.label, props); return <actual.ToggleButton {...props} />; } };
 });
 vi.mock('@astryxdesign/core/Button', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@astryxdesign/core/Button')>();
@@ -102,16 +102,16 @@ describe('React 日報輸入區', () => {
     let html = renderToStaticMarkup(<DailyInputs />);
     expect(html).toContain('不計人數');
     expect(html).toContain('data-daily-field="workerCount"');
-    expect(html.indexOf('data-daily-field="workerCount"')).toBeLessThan(html.indexOf('role="switch"'));
+    expect(html.indexOf('data-daily-field="workerCount"')).toBeLessThan(html.indexOf('不計人數</'));
     for (const text of ['職安卡取得人數', '列入職安卡的工項', 'astryx-collapsible-trigger']) expect(html).not.toContain(text);
-    expect(switchProps.get('不計人數')).toMatchObject({ value: false, isDisabled: false });
-    switchProps.get('不計人數').onChange(true);
+    expect(switchProps.get('不計人數')).toMatchObject({ isPressed: false, isDisabled: false, size: 'lg' });
+    switchProps.get('不計人數').onPressedChange(true);
     expect(trade.noWorkerCount).toBe(true);
     expect(saveDefault).toHaveBeenLastCalledWith('trade-1', true);
     html = renderToStaticMarkup(<DailyInputs />);
     expect(html).not.toContain('data-daily-field="workerCount"');
     expect(html).toContain('不計人數 · ');
-    switchProps.get('不計人數').onChange(false);
+    switchProps.get('不計人數').onPressedChange(false);
     expect('noWorkerCount' in trade).toBe(false);
     expect(saveDefault).toHaveBeenLastCalledWith('trade-1', false);
   });
@@ -120,7 +120,7 @@ describe('React 日報輸入區', () => {
     appState.dateSwitching = true;
     renderToStaticMarkup(<DailyInputs />);
     expect(switchProps.get('不計人數').isDisabled).toBe(true);
-    switchProps.get('不計人數').onChange(true);
+    switchProps.get('不計人數').onPressedChange(true);
     expect(trade.noWorkerCount).toBeUndefined();
     appState.dateSwitching = false;
   });

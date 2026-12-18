@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ComponentProps } from 'react';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { Button } from '@astryxdesign/core/Button';
 import { DateInput } from '@astryxdesign/core/DateInput';
+import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
@@ -48,15 +49,11 @@ function RegistrationRow({ group, role, registration, dates }: { group: SafetyCa
     notifyReact();
   };
   return <VStack gap={2} data-safety-registration={registration.id}>
-    <HStack gap={2} vAlign="end">
-      <VStack style={{ flex: 1, minWidth: 0 }}>
-        <DateInput label="課程日期" size="lg" presentation="native" value={(registration.date || null) as ComponentProps<typeof DateInput>['value']} isDisabled={locked()} onChange={(date) => setDate(date ? String(date) : '')} />
-      </VStack>
-      <VStack style={{ width: '6rem', flexShrink: 0 }}>
-        <TextInput label="報名人數" size="lg" inputMode="numeric" value={registration.count} isDisabled={locked()}
-          onChange={(value) => { if (locked()) return; daily.updateSafetyRegistration(group.id, role.id, registration.id, { count: value }); notifyReact(); }} />
-      </VStack>
-    </HStack>
+    <Grid columns={2} gap={2}>
+      <DateInput label="課程日期" size="lg" presentation="native" value={(registration.date || null) as ComponentProps<typeof DateInput>['value']} isDisabled={locked()} onChange={(date) => setDate(date ? String(date) : '')} />
+      <TextInput label="報名人數" size="lg" inputMode="numeric" value={registration.count} isDisabled={locked()}
+        onChange={(value) => { if (locked()) return; daily.updateSafetyRegistration(group.id, role.id, registration.id, { count: value }); notifyReact(); }} />
+    </Grid>
     <HStack gap={2} wrap="wrap">
       {dates.map((date) => <Button key={date} label={courseLabel(date)} size="lg" variant={registration.date === date ? 'primary' : 'secondary'} isDisabled={locked()} onClick={() => setDate(date)} />)}
       <Button label="刪除報名" size="lg" variant="ghost" isDisabled={locked()} onClick={() => { if (locked()) return; daily.removeSafetyRegistration(group.id, role.id, registration.id); notifyReact(); }} />
@@ -83,12 +80,12 @@ function RoleRow({ group, role, titles, dates }: { group: SafetyCardGroup; role:
   const rest = unobtained(role);
   return <VStack gap={3} as="section" aria-label={role.title || '職稱'} data-safety-role={role.id}>
     <SuggestInput label="職稱" searchSource={source} value={role.title} isDisabled={locked()} onChange={setTitle} onPick={(item: SearchableItem) => setTitle(item.label)} />
-    <HStack gap={2}>
+    <Grid columns={2} gap={2}>
       <TextInput label="人數" size="lg" inputMode="numeric" value={role.workerCount} isDisabled={locked()}
         onChange={(value) => { if (locked()) return; daily.updateSafetyRole(group.id, role.id, { workerCount: value }); notifyReact(); }} />
       <TextInput label="已取得人數" size="lg" inputMode="numeric" value={role.obtained} isDisabled={locked()}
         onChange={(value) => { if (locked()) return; daily.updateSafetyRole(group.id, role.id, { obtained: value }); notifyReact(); }} />
-    </HStack>
+    </Grid>
     {role.registrations.map((registration) => <RegistrationRow key={registration.id} group={group} role={role} registration={registration} dates={dates} />)}
     <HStack gap={2} vAlign="center" hAlign="between">
       <Text data-safety-unobtained>{rest < 0 ? '人數超過職稱人數' : `未取得 ${rest} 工`}</Text>
