@@ -1,6 +1,6 @@
 begin;
 
-select plan(45);
+select plan(51);
 select has_table('public', 'site_members', 'site_members exists');
 select has_table('public', 'daily_drafts', 'daily_drafts exists');
 select has_table('public', 'memory_entries', 'memory_entries exists');
@@ -45,6 +45,12 @@ from (values ('"true"'::jsonb), ('"false"'::jsonb), ('""'::jsonb), ('0'::jsonb),
 cross join (values ('upsert'), ('set')) as operations(operation);
 select lives_ok($$select public.audit_assert_changes('daily', '[{"collection":"tradeSections","op":"upsert","id":"t1","value":{"id":"t1","workItems":[{"id":"w1","safetyCard":true}]}}]'::jsonb)$$, 'nested work upsert allows boolean safetyCard');
 select throws_ok($$select public.audit_assert_changes('daily', '[{"collection":"tradeSections","op":"upsert","id":"t1","value":{"id":"t1","workItems":[{"id":"w1","safetyCard":"true"}]}}]'::jsonb)$$, '22023', 'expected boolean', 'nested work upsert rejects non-boolean safetyCard');
+select lives_ok($$select public.audit_assert_changes('daily', '[{"collection":"safetyCards","op":"upsert","id":"g1","value":{"id":"g1","tradeNameSnapshot":"鋼筋","safetyRoles":[{"id":"r1","title":"工","workerCount":"3","registrations":[{"id":"x1","date":"2026-12-01","count":"1"}]}]}}]'::jsonb)$$, 'safetyCards nested upsert allowed');
+select lives_ok($$select public.audit_assert_changes('daily', '[{"collection":"safetyRoles","op":"set","parentId":"g1","id":"r1","field":"registrations","value":[]}]'::jsonb)$$, 'safetyRoles set allowed with parent');
+select throws_ok($$select public.audit_assert_changes('daily', '[{"collection":"safetyRoles","op":"set","id":"r1","field":"title","value":"x"}]'::jsonb)$$, '22023', 'missing parent', 'safetyRoles requires parent');
+select throws_ok($$select public.audit_assert_changes('daily', '[{"collection":"safetyCards","op":"set","id":"g1","field":"safetyRoles","value":[]}]'::jsonb)$$, '22023', 'invalid field', 'safetyCards cannot set safetyRoles directly');
+select throws_ok($$select public.audit_assert_changes('daily', '[{"collection":"safetyRoles","op":"set","parentId":"g1","id":"r1","field":"registrations","value":[{"id":"x","date":"12/01","count":"1"}]}]'::jsonb)$$, '22023', 'invalid registration', 'registrations reject bad date');
+select throws_ok($$select public.audit_assert_changes('daily', '[{"collection":"tradeSections","op":"set","id":"t1","field":"noWorkerCount","value":"true"}]'::jsonb)$$, '22023', 'expected boolean', 'noWorkerCount rejects non-boolean');
 
 select * from finish();
 rollback;
