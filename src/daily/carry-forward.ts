@@ -1,4 +1,4 @@
-import { createDailyDraft, createTrade, createWorkItem, type DailyReportV3, type TradeSection } from '../domain/daily';
+import { createDailyDraft, createTrade, createWorkItem, timestamp, type DailyReportV3, type SafetyCardGroup, type TradeSection } from '../domain/daily';
 import { normalizeBuilding } from './floor';
 import { normalizeName } from '../format/normalization';
 import { contactTaskParts } from './entry-workflow';
@@ -7,6 +7,7 @@ export function carryForwardTrades(source: DailyReportV3): TradeSection[] {
   return source.tradeSections.map((old, index) => ({
     ...createTrade(old.tradeNameSnapshot, old.vendorNameSnapshot, index, old.tradeTypeId, old.vendorId),
     safetyCardHolders: '',
+    ...(old.noWorkerCount ? { noWorkerCount: true } : {}),
     workItems: old.workItems.map((work, order) => ({
       ...createWorkItem(order),
       ...(work.safetyCard === undefined ? {} : { safetyCard: work.safetyCard }),
@@ -16,6 +17,15 @@ export function carryForwardTrades(source: DailyReportV3): TradeSection[] {
       startFloorRaw: work.startFloorRaw, startFloorNormalized: work.startFloorNormalized,
       endFloorRaw: work.endFloorRaw, endFloorNormalized: work.endFloorNormalized, note: work.note,
     })),
+  }));
+}
+
+/** 職稱列帶入；人數、已取得、報名清空。group 有 tradeTypeId 時 id 等於 tradeTypeId（合約 §1）。 */
+export function carryForwardSafetyCards(source: DailyReportV3): SafetyCardGroup[] {
+  const stamp = timestamp();
+  return (source.safetyCards ?? []).map((group, index) => ({
+    id: group.tradeTypeId ?? crypto.randomUUID(), tradeTypeId: group.tradeTypeId, tradeNameSnapshot: group.tradeNameSnapshot, sortOrder: index, createdAt: stamp, updatedAt: stamp,
+    safetyRoles: group.safetyRoles.map((role, order) => ({ id: crypto.randomUUID(), jobTitleId: role.jobTitleId, title: role.title, workerCount: '', obtained: '', registrations: [], sortOrder: order, createdAt: stamp, updatedAt: stamp })),
   }));
 }
 
@@ -62,7 +72,9 @@ export async function prepareTodayDraft(date: string, dependencies: {
   const earlier = await dependencies.loadEarlier();
   const source = earlier[0];
   const applied = applyDueContacts(source ? carryForwardTrades(source) : [], earlier, date);
-  return { report: createDailyDraft(source?.siteId ?? null, source?.siteNameSnapshot ?? '', date), carried: applied.trades, contactsApplied: applied.contactsApplied };
+  const report = createDailyDraft(source?.siteId ?? null, source?.siteNameSnapshot ?? '', date);
+  if (source?.safetyCards?.length) report.safetyCards = carryForwardSafetyCards(source);
+  return { report, carried: applied.trades, contactsApplied: applied.contactsApplied };
 }
 
 /** UI-only; use names so independently created IDs from two devices can still be flagged. */

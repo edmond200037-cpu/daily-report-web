@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateMemoryBackup } from '../../src/data/daily-repository';
 
-const data = { sites: [], trade_types: [], trade_vendors: [], trade_tasks: [], location_memories: [], material_types: [], material_memory_items: [], app_settings: [] };
+const data = { sites: [], trade_types: [], trade_vendors: [], trade_tasks: [], trade_job_titles: [], location_memories: [], material_types: [], material_memory_items: [], app_settings: [] };
 
 describe('記憶備份契約', () => {
   it('接受舊 memories@1，讓既有備份可以繼續還原', () => {

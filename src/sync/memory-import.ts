@@ -9,14 +9,14 @@ export function previewMemoryImport(source: MemorySnapshotPayload, remote: Remot
   const sourceEntries = snapshotMemoryEntries(source);
   const cloud = new Map(remote.filter((row) => !row.deleted_at).map((row) => [memoryIdentity(row), row]));
   const ids = new Map<string, string>();
-  const order = { site: 0, trade: 0, 'material-type': 0, location: 0, template: 0, vendor: 1, task: 1, 'material-item': 1 };
+  const order = { site: 0, trade: 0, 'material-type': 0, location: 0, template: 0, vendor: 1, task: 1, 'job-title': 1, 'material-item': 1 };
   for (const original of sourceEntries.sort((a, b) => order[a.kind] - order[b.kind])) {
     const parent_id = original.parent_id ? ids.get(original.parent_id) ?? null : null;
     if (original.parent_id && !parent_id) { conflict.push(original); continue; }
     const candidate = { ...original, id: crypto.randomUUID(), parent_id, payload: structuredClone(original.payload) };
     candidate.payload.id = candidate.id;
     if (parent_id) {
-      if (candidate.kind === 'vendor' || candidate.kind === 'task') candidate.payload.tradeTypeId = parent_id;
+      if (candidate.kind === 'vendor' || candidate.kind === 'task' || candidate.kind === 'job-title') candidate.payload.tradeTypeId = parent_id;
       if (candidate.kind === 'material-item') candidate.payload.materialTypeId = parent_id;
     }
     const existing = cloud.get(memoryIdentity(candidate));

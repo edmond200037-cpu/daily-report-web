@@ -27,7 +27,7 @@ export async function listReadyOperations(scope: SharedScope, now = new Date(), 
   const memoryRank = (row: SyncOperation): number => {
     if (row.entity !== 'memory-entry') return 0;
     const kind = (row.payload as { kind?: string })?.kind;
-    return kind === 'vendor' || kind === 'task' || kind === 'material-item' ? 2 : 1;
+    return kind === 'vendor' || kind === 'task' || kind === 'job-title' || kind === 'material-item' ? 2 : 1;
   };
   return (await list('sync_outbox') as SyncOperation[])
     .filter((row) => sharedScopeKey(row) === key && ready(row, now, manual))

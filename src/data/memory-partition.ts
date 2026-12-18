@@ -5,7 +5,7 @@ import type { SharedScope } from '../domain/shared';
 import type { SyncOperation } from '../sync/types';
 import { changedMemoryEntries, memoryIdentity, type MemoryEntryPayload } from '../sync/memory-entries';
 
-export const SHARED_MEMORY_STORES = ['sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'location_memories', 'material_types', 'material_memory_items', 'app_settings'] as const;
+export const SHARED_MEMORY_STORES = ['sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'trade_job_titles', 'location_memories', 'material_types', 'material_memory_items', 'app_settings'] as const;
 export interface MemorySnapshotPayload { schemaVersion: 1; stores: Record<string, unknown[]>; }
 export interface MemoryPartition { id: string; userId: string | null; siteId: string | null; revision: number; payload: MemorySnapshotPayload; payloadHash: string; updatedAt: string; }
 
@@ -87,8 +87,8 @@ export async function queueMemoryImport(scope: SharedScope, entries: MemoryEntry
         if (setting) { setting.templates = setting.templates.filter((row) => (row as { id: string }).id !== entry.id); setting.templates.push(entry.payload); }
         else payload.stores.app_settings.push({ id: 'daily_special_templates_v1', templates: [entry.payload] });
       } else {
-        const store = ({ site: 'sites', trade: 'trade_types', vendor: 'trade_vendors', task: 'trade_tasks', location: 'location_memories', 'material-type': 'material_types', 'material-item': 'material_memory_items' } as const)[entry.kind];
-        payload.stores[store] = payload.stores[store].filter((row) => (row as { id: string }).id !== entry.id);
+        const store = ({ site: 'sites', trade: 'trade_types', vendor: 'trade_vendors', task: 'trade_tasks', 'job-title': 'trade_job_titles', location: 'location_memories', 'material-type': 'material_types', 'material-item': 'material_memory_items' } as const)[entry.kind];
+        payload.stores[store] ??= []; payload.stores[store] = payload.stores[store].filter((row) => (row as { id: string }).id !== entry.id);
         payload.stores[store].push(entry.payload);
       }
       const { base_revision, ...payloadEntry } = entry;

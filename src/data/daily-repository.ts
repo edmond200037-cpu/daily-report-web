@@ -32,10 +32,28 @@ export const memoryCandidateKey = (kind: MemoryKind, id: string): MemoryCandidat
 export interface MemoryCandidate { key: MemoryCandidateKey; kind: MemoryKind; id: string; name: string; parentName?: string; parentKey?: MemoryCandidateKey; fieldType?: MaterialMemoryField; usageCount: number; finalizedUsageCount: number; lastUsedAt: string | null; }
 interface DraftPartition { id: string; userId: string | null; siteId: string | null; reportDate: string; report: DailyReportV3; updatedAt: string; }
 async function db(): Promise<IDBDatabase> { return openDatabase() as Promise<IDBDatabase>; }
+/** Fills defaults only; malformed rows are kept (never dropped) and a non-array original is parked in `invalidSafetyCards`. */
+function normalizeSafetyCards(value: DailyReportV3): void {
+  const raw = value.safetyCards as unknown;
+  if (raw !== undefined && !Array.isArray(raw)) { (value as unknown as Record<string, unknown>).invalidSafetyCards = raw; value.safetyCards = []; return; }
+  value.safetyCards ??= [];
+  const text = (v: unknown) => typeof v === 'string' ? v : '';
+  value.safetyCards.forEach((group, groupIndex) => {
+    if (!isRecord(group)) return;
+    group.tradeTypeId ??= null; group.tradeNameSnapshot = text(group.tradeNameSnapshot); group.sortOrder ??= groupIndex;
+    if (!Array.isArray(group.safetyRoles)) { if (group.safetyRoles !== undefined) (group as unknown as Record<string, unknown>).invalidSafetyRoles = group.safetyRoles; group.safetyRoles = []; }
+    group.safetyRoles.forEach((role, roleIndex) => {
+      if (!isRecord(role)) return;
+      role.jobTitleId ??= null; role.title = text(role.title); role.workerCount = text(role.workerCount); role.obtained = text(role.obtained); role.sortOrder ??= roleIndex;
+      if (!Array.isArray(role.registrations)) { if (role.registrations !== undefined) (role as unknown as Record<string, unknown>).invalidRegistrations = role.registrations; role.registrations = []; }
+    });
+  });
+}
 function normalizeDraft(value: DailyReportV3 | undefined): DailyReportV3 | undefined {
   if (!value) return value;
   value.siteId ??= null;
   value.tradeSections ??= [];
+  normalizeSafetyCards(value);
   const legacySections = value.tradeSections as Array<TradeSection & { vendors?: Array<{ id: string; vendorId?: string | null; vendorNameSnapshot?: string; workerCount?: string; sortOrder?: number; workItems?: WorkItem[]; createdAt?: string; updatedAt?: string }> }>;
   value.tradeSections = legacySections.flatMap((trade, tradeIndex) => {
     if (!trade.vendors) return [trade];
@@ -372,7 +390,7 @@ export async function saveLocationMemory(name: string, startFloorRaw: string, en
 }
 function syncRename(draft: DailyReportV3, kind: string, id: string, name: string): void { if (kind === 'sites' && draft.siteId === id) draft.siteNameSnapshot = name; draft.tradeSections.forEach((trade) => { if (kind === 'trades' && trade.tradeTypeId === id) trade.tradeNameSnapshot = name; if (kind === 'vendors' && trade.vendorId === id) trade.vendorNameSnapshot = name; trade.workItems.forEach((work) => { if (kind === 'tasks' && work.taskId === id) work.taskTextSnapshot = name; if (kind === 'locations' && work.locationId === id) work.locationTextSnapshot = name; }); }); }
 export async function confirmMemory(kind: 'sites' | 'trades' | 'vendors' | 'tasks' | 'locations', id: string): Promise<void> { const store = ({ sites: 'sites', trades: 'trade_types', vendors: 'trade_vendors', tasks: 'trade_tasks', locations: 'location_memories' } as const)[kind]; const database = await db(); try { const tx = database.transaction(store, 'readwrite'); const row = await request(tx.objectStore(store).get(id)) as NamedMemory | undefined; if (!row) return; tx.objectStore(store).put({ ...row, status: 'confirmed', manuallyConfirmed: true, updatedAt: now() }); await txDone(tx); } finally { database.close(); } }
-export async function deleteMemory(kind: 'sites' | 'trades' | 'vendors' | 'tasks' | 'locations', id: string): Promise<DailyReportV3 | undefined> { const store = ({ sites: 'sites', trades: 'trade_types', vendors: 'trade_vendors', tasks: 'trade_tasks', locations: 'location_memories' } as const)[kind]; const scope = await loadActiveSharedScope(); const stores = [...new Set([store, 'live_report_draft', 'draft_partitions', 'sync_outbox', ...(kind === 'trades' ? ['trade_vendors', 'trade_tasks'] : [])])]; const database = await db(); try { const tx = database.transaction(stores, 'readwrite'); const removed = await request(tx.objectStore(store).get(id)) as NamedMemory | undefined; tx.objectStore(store).delete(id); if (kind === 'trades') { const vendors = await request(tx.objectStore('trade_vendors').getAll()) as NamedMemory[]; vendors.filter((item) => item.tradeTypeId === id).forEach((item) => tx.objectStore('trade_vendors').delete(item.id)); const tasks = await request(tx.objectStore('trade_tasks').getAll()) as NamedMemory[]; tasks.filter((item) => item.tradeTypeId === id).forEach((item) => tx.objectStore('trade_tasks').delete(item.id)); }
+export async function deleteMemory(kind: 'sites' | 'trades' | 'vendors' | 'tasks' | 'locations', id: string): Promise<DailyReportV3 | undefined> { const store = ({ sites: 'sites', trades: 'trade_types', vendors: 'trade_vendors', tasks: 'trade_tasks', locations: 'location_memories' } as const)[kind]; const scope = await loadActiveSharedScope(); const stores = [...new Set([store, 'live_report_draft', 'draft_partitions', 'sync_outbox', ...(kind === 'trades' ? ['trade_vendors', 'trade_tasks', 'trade_job_titles'] : [])])]; const database = await db(); try { const tx = database.transaction(stores, 'readwrite'); const removed = await request(tx.objectStore(store).get(id)) as NamedMemory | undefined; tx.objectStore(store).delete(id); if (kind === 'trades') { const vendors = await request(tx.objectStore('trade_vendors').getAll()) as NamedMemory[]; vendors.filter((item) => item.tradeTypeId === id).forEach((item) => tx.objectStore('trade_vendors').delete(item.id)); const tasks = await request(tx.objectStore('trade_tasks').getAll()) as NamedMemory[]; tasks.filter((item) => item.tradeTypeId === id).forEach((item) => tx.objectStore('trade_tasks').delete(item.id)); const titles = await request(tx.objectStore('trade_job_titles').getAll()) as NamedMemory[]; titles.filter((item) => item.tradeTypeId === id).forEach((item) => tx.objectStore('trade_job_titles').delete(item.id)); }
     const draft = await mutateActiveDraft(tx, scope, draft => applyDelete(draft, kind, id, removed?.name, removed?.tradeTypeId)); await txDone(tx); return draft;
   } finally { database.close(); } }
 function applyDelete(draft: DailyReportV3, kind: string, id: string, name?: string, tradeTypeId?: string): void { const same = (linkedId: string | null | undefined, snapshot: string | undefined) => linkedId === id || Boolean(name && normalizeName(snapshot ?? '') === normalizeName(name)); const sameChild = (linkedId: string | null | undefined, snapshot: string | undefined, parentId: string | null) => linkedId ? linkedId === id : Boolean(tradeTypeId && parentId === tradeTypeId && same(linkedId, snapshot)); if (kind === 'sites' && same(draft.siteId, draft.siteNameSnapshot)) { draft.siteId = null; draft.siteNameSnapshot = ''; } if (kind === 'trades') { draft.tradeSections = draft.tradeSections.filter((trade) => !same(trade.tradeTypeId, trade.tradeNameSnapshot)); draft.contacts = draft.contacts.filter((contact) => !same(contact.tradeTypeId, contact.tradeNameSnapshot)); } if (kind === 'vendors') { draft.tradeSections = draft.tradeSections.filter((trade) => !sameChild(trade.vendorId, trade.vendorNameSnapshot, trade.tradeTypeId)); draft.contacts = draft.contacts.filter((contact) => !sameChild(contact.vendorId, contact.vendorNameSnapshot, contact.tradeTypeId)); } draft.tradeSections.forEach((trade) => { if (kind === 'tasks') { trade.workItems = trade.workItems.filter((work) => !sameChild(work.taskId, work.taskTextSnapshot, trade.tradeTypeId)); trade.workItems.forEach((work, index) => work.sortOrder = index); } if (kind === 'locations') trade.workItems.forEach((work) => { if (same(work.locationId, work.locationTextSnapshot)) { work.locationId = null; work.locationTextSnapshot = ''; trade.status = 'draft'; } }); }); if (kind === 'tasks' && name) { draft.contacts.forEach((contact) => { contact.items = contact.items.filter((item) => !sameChild(null, item.content, contact.tradeTypeId)); contact.items.forEach((item, index) => item.sortOrder = index); }); draft.contacts = draft.contacts.filter((contact) => contact.items.length); } draft.tradeSections.forEach((trade, index) => trade.sortOrder = index); draft.contacts.forEach((contact, index) => contact.sortOrder = index); }
@@ -383,7 +401,7 @@ export async function clearDebugLogs(): Promise<void> { const database = await d
 
 export interface MemoryBackupPayload { schemaVersion: 1 | 2; exportType: 'memories'; exportedAt: string; appVersion: string; data: Record<string, unknown[]>; }
 export interface MemoryMergeSummary { added: number; skipped: number; invalid: number; }
-const MEMORY_STORES = ['sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'location_memories', 'material_types', 'material_memory_items', 'app_settings'] as const;
+const MEMORY_STORES = ['sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'trade_job_titles', 'location_memories', 'material_types', 'material_memory_items', 'app_settings'] as const;
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const rows = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 
@@ -423,11 +441,11 @@ export async function mergeMemoryBackup(raw: unknown): Promise<MemoryMergeSummar
     const mergeNamed = (store: 'sites' | 'trade_types' | 'location_memories', incoming: unknown[]) => incoming.forEach((candidate) => {
       if (!validNamedMemory(candidate)) { summary.invalid += 1; return; }
       const key = normalizeName(candidate.name); const match = existing[store].find((row) => normalized(row) === key);
-      if (match) { summary.skipped += 1; if (store === 'trade_types') tradeIdMap.set(candidate.id, String(match.id)); return; }
+      if (match) { summary.skipped += 1; if (store === 'trade_types') { tradeIdMap.set(candidate.id, String(match.id)); const flag = (candidate as unknown as Record<string, unknown>).noWorkerCountDefault; if (typeof flag === 'boolean' && match.noWorkerCountDefault === undefined) { match.noWorkerCountDefault = flag; tx.objectStore(store).put(match); } } return; }
       const id = crypto.randomUUID(); const saved = copyNamedMemory(candidate, id, stamp, payload.schemaVersion); tx.objectStore(store).put(saved); existing[store].push(saved as unknown as Record<string, unknown>); summary.added += 1; if (store === 'trade_types') tradeIdMap.set(candidate.id, id);
     });
     mergeNamed('sites', rows(payload.data.sites)); mergeNamed('trade_types', rows(payload.data.trade_types)); mergeNamed('location_memories', rows(payload.data.location_memories));
-    (['trade_vendors', 'trade_tasks'] as const).forEach((store) => rows(payload.data[store]).forEach((candidate) => {
+    (['trade_vendors', 'trade_tasks', 'trade_job_titles'] as const).forEach((store) => rows(payload.data[store]).forEach((candidate) => {
       if (!validNamedMemory(candidate) || !candidate.tradeTypeId) { summary.invalid += 1; return; }
       const tradeTypeId = tradeIdMap.get(candidate.tradeTypeId) ?? candidate.tradeTypeId; if (!existing.trade_types.some((row) => row.id === tradeTypeId)) { summary.invalid += 1; return; }
       const match = existing[store].find((row) => normalized(row) === normalizeName(candidate.name) && row.tradeTypeId === tradeTypeId);
