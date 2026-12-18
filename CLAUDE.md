@@ -104,7 +104,7 @@ node scripts/db-behavior-tests.mjs   # 隔離 PostgreSQL 行為測試（見 §7�
 - 「完整性」由內容自動推導，不加逐卡手動「完成」標記。UI 上 `draft` 顯示為「未完成」，但**資料狀態名稱不改**。
 - 獨立進料最多連接**一個**工程條目（單一來源）；連接／解除／改接要原子化，並使受影響工種退回草稿。
 - 依 ADR-019 使用 Astryx createReorderable：握把長按時間由元件決定，支援鍵盤 Enter／空白鍵及方向鍵排序；createSwipe 左滑露出刪除按鈕，按下刪除後用 6 秒 Toast 復原。
-- 水位頁與全站三入口導覽依 ADR-019 遷移至 React + Astryx；不得變更資料模型、備份格式、formatter、驗證規則、定稿快照，除非需求明確要求。
+- 導覽依 ADR-024：`#today` 今日待辦為唯一首頁，頂部無頁籤（取代 ADR-019 的三入口規則）。水位頁依 ADR-019 遷移至 React + Astryx；不得變更資料模型、備份格式、formatter、驗證規則、定稿快照，除非需求明確要求。
 
 ## 5. 開發慣例
 

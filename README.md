@@ -46,6 +46,8 @@ Workbox 依建置清單預先快取應用程式與本機字型。導覽優先使
 
 ## 已知限制
 
+第二期改為「今日待辦」首頁與單一入口導覽（[ADR-024](docs/adr/024-today-hub.md)），首頁顯示項目可在設定中關閉；手機實機操作尚未驗收。
+
 工班職安卡與不計人數的共用同步，需正式環境套用 `20261218120000_phase1_safety_card_groups.sql`（經 Actions 人工核准）；本機 IndexedDB 升至第 19 版新增職稱記憶。正式同步與手機實機尚未驗收。
 
 共用工地發布前須先確認 Supabase 已套用 [職安卡工項欄位 migration](supabase/migrations/20261212120000_work_item_safety_card_field.sql)，否則舊版 RPC 會拒絕含 `safetyCard` 的變更。本機舊草稿不需轉換。
