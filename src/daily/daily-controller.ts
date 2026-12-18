@@ -1,9 +1,11 @@
-import { createDailyDraft, createContact, createSpecial, createSupply, createTrade, createWorkItem, createMaterialEntry, timestamp, type ContactItem, type DailyReportV3, type MaterialEntry, type SpecialItem, type SupplyType, type TradeSection } from '../domain/daily';
+import { createDailyDraft, type SafetyCardGroup, type SafetyCardRole, type SafetyCourseRegistration, createContact, createSpecial, createSupply, createTrade, createWorkItem, createMaterialEntry, timestamp, type ContactItem, type DailyReportV3, type MaterialEntry, type SpecialItem, type SupplyType, type TradeSection } from '../domain/daily';
 import { saveDailyDraft } from '../data/daily-repository';
 import { DailyEditConflict, dailyDraftContent, mergeEditorIntent, refreshCompleteness } from './input-workflow';
 import { validateTrade } from './daily-validator';
 import { duplicateVendorTradeIds } from './daily-output-model';
 import { normalizeName } from '../format/normalization';
+import { findSafetyCardGroup } from './safety-card-formatter';
+import { tradeGroupKey } from './daily-output-model';
 
 export type DailySaveState = 'saving' | 'saved' | 'error' | 'conflict';
 export interface TradeDeleteUndo { trade: TradeSection; originalIndex: number; connectedMaterialIds: string[]; }
@@ -77,6 +79,50 @@ export class DailyController {
   private normalizeMaterialConnections(): void { const trades = new Set(this.report.tradeSections.map((trade) => trade.id)); this.report.standaloneMaterialEntries.forEach((entry) => { entry.entryType ??= 'normal'; if (entry.entryType !== 'independent' || !entry.connectedTradeSectionId || !trades.has(entry.connectedTradeSectionId)) entry.connectedTradeSectionId = null; }); }
   private markDraft(tradeId: string | null | undefined): void { const trade = tradeId ? this.trade(tradeId) : undefined; if (trade) trade.status = 'draft'; }
   updateTradeOutputData(tradeId: string, mutator: (trade: TradeSection) => void): boolean { const trade = this.trade(tradeId); if (!trade) return false; const before = JSON.stringify(trade); mutator(trade); if (before === JSON.stringify(trade)) return false; this.update(() => this.markDraft(tradeId)); return true; }
+  // 工班職安卡：group id 規則見 docs/plans/phase1-safety-card-contract.md §1。
+  safetyCardGroupFor(groupKey: string): { trade: TradeSection; group?: SafetyCardGroup } | undefined { const trade = this.report.tradeSections.find((row) => tradeGroupKey(row) === groupKey); return trade ? { trade, group: findSafetyCardGroup(this.report, trade) } : undefined; }
+  ensureSafetyCardGroup(groupKey: string): SafetyCardGroup | undefined {
+    const found = this.safetyCardGroupFor(groupKey); if (!found) return undefined; if (found.group) return found.group;
+    const now = timestamp(); const group: SafetyCardGroup = { id: found.trade.tradeTypeId ?? crypto.randomUUID(), tradeTypeId: found.trade.tradeTypeId, tradeNameSnapshot: found.trade.tradeNameSnapshot.trim(), safetyRoles: [], sortOrder: (this.report.safetyCards ?? []).length, createdAt: now, updatedAt: now };
+    this.update(() => { (this.report.safetyCards ??= []).push(group); });
+    return group;
+  }
+  private safetyRole(groupId: string, roleId: string): SafetyCardRole | undefined { return this.report.safetyCards?.find((group) => group.id === groupId)?.safetyRoles.find((role) => role.id === roleId); }
+  addSafetyRole(groupId: string): SafetyCardRole | undefined {
+    const group = this.report.safetyCards?.find((row) => row.id === groupId); if (!group) return undefined;
+    const now = timestamp(); const role: SafetyCardRole = { id: crypto.randomUUID(), jobTitleId: null, title: '', workerCount: '', obtained: '', registrations: [], sortOrder: group.safetyRoles.length, createdAt: now, updatedAt: now };
+    this.update(() => { group.safetyRoles.push(role); });
+    return role;
+  }
+  updateSafetyRole(groupId: string, roleId: string, patch: Partial<Pick<SafetyCardRole, 'title' | 'jobTitleId' | 'workerCount' | 'obtained'>>): boolean {
+    const role = this.safetyRole(groupId, roleId); if (!role || (Object.keys(patch) as Array<keyof typeof patch>).every((key) => role[key] === patch[key])) return false;
+    this.update(() => { Object.assign(role, patch); }); return true;
+  }
+  addSafetyRegistration(groupId: string, roleId: string, date = ''): SafetyCourseRegistration | undefined {
+    const role = this.safetyRole(groupId, roleId); if (!role) return undefined;
+    const registration: SafetyCourseRegistration = { id: crypto.randomUUID(), date, count: '' };
+    this.update(() => { role.registrations.push(registration); }); return registration;
+  }
+  updateSafetyRegistration(groupId: string, roleId: string, registrationId: string, patch: Partial<Pick<SafetyCourseRegistration, 'date' | 'count'>>): boolean {
+    const registration = this.safetyRole(groupId, roleId)?.registrations.find((row) => row.id === registrationId);
+    if (!registration || (Object.keys(patch) as Array<keyof typeof patch>).every((key) => registration[key] === patch[key])) return false;
+    this.update(() => { Object.assign(registration, patch); }); return true;
+  }
+  removeSafetyRegistration(groupId: string, roleId: string, registrationId: string): boolean {
+    const role = this.safetyRole(groupId, roleId); if (!role?.registrations.some((row) => row.id === registrationId)) return false;
+    this.update(() => { role.registrations = role.registrations.filter((row) => row.id !== registrationId); }); return true;
+  }
+  /** 刪除職稱列並回傳復原函式（沿用工項的刪除＋復原模式）。 */
+  removeSafetyRoleForUndo(groupId: string, roleId: string): (() => void) | undefined {
+    const group = this.report.safetyCards?.find((row) => row.id === groupId); const index = group?.safetyRoles.findIndex((role) => role.id === roleId) ?? -1;
+    if (!group || index < 0) return undefined;
+    const role = structuredClone(group.safetyRoles[index]); let restored = false;
+    this.update(() => { group.safetyRoles.splice(index, 1); group.safetyRoles.forEach((row, order) => row.sortOrder = order); });
+    return () => {
+      if (restored || !this.report.safetyCards?.includes(group) || group.safetyRoles.some((row) => row.id === roleId)) return; restored = true;
+      this.update(() => { group.safetyRoles.splice(Math.min(index, group.safetyRoles.length), 0, this.restoreCopy(role)); group.safetyRoles.forEach((row, order) => row.sortOrder = order); });
+    };
+  }
   updateSafetyCardHolders(tradeId: string, value: string): boolean { const trade = this.trade(tradeId); if (!trade || trade.safetyCardHolders === value) return false; this.update(() => { trade.safetyCardHolders = value; }); return true; }
   updateWorkItemSafetyCard(tradeId: string, workId: string, value: boolean): boolean {
     const work = this.trade(tradeId)?.workItems.find((item) => item.id === workId);

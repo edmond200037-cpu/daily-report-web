@@ -6,7 +6,7 @@ import { notifyReact } from '../../app/react-store';
 import { scheduleBackgroundSync, isReadOnlySite } from '../../app/sync-runtime';
 import { finalizeDailyReport } from '../../data/daily-repository';
 import { formatDailyReport } from '../daily-formatter';
-import { formatSafetyCardReport, safetyCardIssues } from '../safety-card-formatter';
+import { formatSafetyCardReport, safetyCardGroupIssues } from '../safety-card-formatter';
 import { validateTrade, validateDailyForFinalization } from '../daily-validator';
 import { applyContactPlannedDate, applyMaterialEntry, contactForReport, applyContactEntry } from '../entry-workflow';
 import { updateDailySaveStatus } from './daily-view';
@@ -25,22 +25,38 @@ export function scrollAndFocus(selector: string, frames = 15): void {
 const switching = () => appState.workspaceSwitching || appState.dateSwitching;
 const cannotEdit = () => switching() || isReadOnlySite();
 
-function tradeFieldSelector(id: string, field?: 'safetyCardHolders'): string {
+function tradeFieldSelector(id: string): string {
   const trade = appState.daily.trade(id)!;
   const issue = validateTrade(trade, appState.daily.linkedMaterialEntries(id))[0]?.field;
-  const name = field ?? (issue === 'vendor' ? 'vendorNameSnapshot' : issue === 'workerCount' ? 'workerCount' : issue === 'trade' ? 'tradeNameSnapshot' : '');
+  const name = (issue === 'vendor' ? 'vendorNameSnapshot' : issue === 'workerCount' ? 'workerCount' : issue === 'trade' ? 'tradeNameSnapshot' : '');
   return name ? `[data-trade-editor="${CSS.escape(trade.id)}"] [data-daily-field="${name}"]` : `[data-continuous-work="${CSS.escape(trade.id)}"]`;
 }
 
-export async function focusTrade(id: string, field?: 'safetyCardHolders'): Promise<HTMLElement | null> {
+export async function focusTrade(id: string): Promise<HTMLElement | null> {
   if (!appState.daily.trade(id)) return null;
   appState.daily.expandedId = id;
-  if (field === 'safetyCardHolders') appState.safetyCardExpandedTradeId = id;
   await renderApp();
   if (!appState.daily.trade(id)) return null;
-  const selector = tradeFieldSelector(id, field);
+  const selector = tradeFieldSelector(id);
   scrollAndFocus(selector);
   return app.querySelector<HTMLElement>(selector);
+}
+
+/** 開啟工班職安卡面板；第一次開啟時建立 group 並補一列空白職稱。 */
+export function openSafetyCardPanel(groupKey: string, returnToPreview = false): boolean {
+  if (cannotEdit()) return false;
+  const group = appState.daily.ensureSafetyCardGroup(groupKey);
+  if (!group) return false;
+  if (!group.safetyRoles.length) appState.daily.addSafetyRole(group.id);
+  appState.safetyCardPanel = { groupKey, returnToPreview };
+  notifyReact();
+  return true;
+}
+
+export function closeSafetyCardPanel(): void {
+  if (appState.safetyCardPanel?.returnToPreview) appState.safetyCardReopenPreview = true;
+  appState.safetyCardPanel = null;
+  notifyReact();
 }
 
 export async function finishTrade(id: string): Promise<void> {
@@ -140,7 +156,7 @@ export async function copySafetyCard(): Promise<void> {
   if (switching()) return;
   const report = appState.daily.report;
   const output = formatSafetyCardReport(report);
-  if (!output || safetyCardIssues(report).some((issue) => issue.kind === 'invalid')) return;
+  if (!output || safetyCardGroupIssues(report).length) return;
   await copyText(output, '已複製職安卡。');
 }
 

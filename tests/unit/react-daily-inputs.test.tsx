@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps, ReactNode } from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
-import type { ToggleButtonGroup } from '@astryxdesign/core/ToggleButton';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { addBarMarkup, dailyMarkup } from './helpers/react-daily';
 import { appState } from '../../src/app/state';
 import { DailyInputs } from '../../src/app/react-daily-inputs';
+import { tradeGroupKey } from '../../src/daily/daily-output-model';
 import { createContact, createMaterialEntry, createSpecial, createTrade, createWorkItem } from '../../src/domain/daily';
 import { editContactEntry } from '../../src/daily/entry-workflow';
 import { restoreWorkDrafts } from '../../src/daily/work-input';
@@ -24,20 +22,33 @@ vi.mock('../../src/daily/views/daily-entry', () => ({
   persistEntryDraft: vi.fn(), commitInputMemories: vi.fn(), showEntrySaveError: vi.fn(),
 }));
 
-// Keep Astryx markup real while exposing the selection event in this Node-only suite.
-const safetyCardSelection = vi.hoisted(() => ({ change: (_values: string[]) => {} }));
-vi.mock('@astryxdesign/core/ToggleButton', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@astryxdesign/core/ToggleButton')>();
-  return {
-    ...actual,
-    ToggleButtonGroup: (props: ComponentProps<typeof ToggleButtonGroup>) => {
-      if (props.type === 'multiple') safetyCardSelection.change = props.onChange;
-      return <actual.ToggleButtonGroup {...props} />;
-    },
-  };
+const switchProps = vi.hoisted(() => new Map<string, any>());
+const buttonProps = vi.hoisted(() => new Map<string, any>());
+const saveDefault = vi.hoisted(() => vi.fn(async () => undefined));
+const openPanel = vi.hoisted(() => vi.fn(() => true));
+const groupIssues = vi.hoisted(() => ({ current: [] as any[] }));
+const groupTotal = vi.hoisted(() => ({ current: 0 }));
+vi.mock('@astryxdesign/core/Switch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@astryxdesign/core/Switch')>();
+  return { Switch: (props: ComponentProps<typeof actual.Switch>) => { switchProps.set(props.label, props); return <actual.Switch {...props} />; } };
 });
+vi.mock('@astryxdesign/core/Button', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@astryxdesign/core/Button')>();
+  return { Button: (props: ComponentProps<typeof actual.Button>) => { buttonProps.set(props.label, props); return <actual.Button {...props} />; } };
+});
+vi.mock('../../src/data/safety-card-memory', () => ({
+  loadNoWorkerCountDefault: vi.fn(async () => false), saveNoWorkerCountDefault: saveDefault,
+  loadJobTitleSuggestions: vi.fn(async () => []), loadSafetyCourseDates: vi.fn(async () => []), rememberSafetyCourseDate: vi.fn(async () => undefined),
+}));
+vi.mock('../../src/daily/safety-card-formatter', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../src/daily/safety-card-formatter')>(),
+  safetyCardGroupIssues: () => groupIssues.current, safetyCardTradeTotal: () => groupTotal.current,
+}));
+vi.mock('../../src/daily/views/daily-events', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../src/daily/views/daily-events')>(), openSafetyCardPanel: openPanel,
+}));
 
-afterEach(() => { restoreWorkDrafts([]); vi.clearAllMocks(); });
+afterEach(() => { restoreWorkDrafts([]); vi.clearAllMocks(); switchProps.clear(); buttonProps.clear(); groupIssues.current = []; groupTotal.current = 0; });
 
 function editors() {
   dailyMarkup((daily) => {
@@ -85,100 +96,62 @@ describe('React 日報輸入區', () => {
     expect(appState.daily.report).toEqual(reportBefore);
   });
 
-  it.each(['', '  ', '0', '2'])('職安卡人數為「%s」時，只有未調查的收合摘要顯示強調色、粗體與警示圖示', (value) => {
+  it('人數旁有「不計人數」開關：開啟隱藏人數欄、寫入 noWorkerCount 並記住工種預設；關閉移除屬性', () => {
     const trade = editors();
-    trade.safetyCardHolders = value;
-    const html = renderToStaticMarkup(<DailyInputs />);
-    const trigger = html.match(/<button\b[^>]*astryx-collapsible-trigger[^>]*>[\s\S]*?<\/button>/g)
-      ?.find((button) => button.includes('職安卡'));
-    expect(trigger).toContain('aria-expanded="false"');
-    // Astryx 的字重由產生的 class 控制，直接與同版本的 Text 比對。
-    const expectedText = value.trim() ? <Text>摘要</Text> : <Text color="accent" weight="bold">摘要</Text>;
-    expect(trigger).toContain(renderToStaticMarkup(expectedText).match(/class="[^"]+"/)![0]);
-    const warning = renderToStaticMarkup(<Icon icon="warning" />);
-    if (value.trim()) {
-      expect(trigger).toContain(`職安卡 ${value}/3・組模`);
-      expect(trigger).not.toContain(warning);
-    } else {
-      expect(trigger).toContain('data-color="accent"');
-      expect(warning).toContain('aria-hidden="true"');
-      expect(trigger).toContain(`${warning}職安卡 未調查`);
-    }
+    trade.tradeTypeId = 'trade-1';
+    let html = renderToStaticMarkup(<DailyInputs />);
+    expect(html).toContain('不計人數');
+    expect(html).toContain('data-daily-field="workerCount"');
+    expect(html.indexOf('data-daily-field="workerCount"')).toBeLessThan(html.indexOf('role="switch"'));
+    for (const text of ['職安卡取得人數', '列入職安卡的工項', 'astryx-collapsible-trigger']) expect(html).not.toContain(text);
+    expect(switchProps.get('不計人數')).toMatchObject({ value: false, isDisabled: false });
+    switchProps.get('不計人數').onChange(true);
+    expect(trade.noWorkerCount).toBe(true);
+    expect(saveDefault).toHaveBeenLastCalledWith('trade-1', true);
+    html = renderToStaticMarkup(<DailyInputs />);
+    expect(html).not.toContain('data-daily-field="workerCount"');
+    expect(html).toContain('不計人數 · ');
+    switchProps.get('不計人數').onChange(false);
+    expect('noWorkerCount' in trade).toBe(false);
+    expect(saveDefault).toHaveBeenLastCalledWith('trade-1', false);
   });
-
-  it('未勾時顯示預設第一項，加入另一項寫入兩筆，全部取消回到預設', () => {
+  it('鎖定中不可切換不計人數', () => {
     const trade = editors();
-    trade.workItems.push({ ...createWorkItem(1), taskTextSnapshot: '拆模' });
-    const before = structuredClone(trade);
-    const groupMarkup = () => renderToStaticMarkup(<DailyInputs />).split('aria-label="列入職安卡的工項"')[1].split('</div>')[0];
-    expect([...groupMarkup().matchAll(/aria-pressed="(true|false)"/g)].map((match) => match[1])).toEqual(['true', 'false']);
-    expect(trade).toEqual(before);
-    const update = vi.spyOn(appState.daily, 'updateWorkItemSafetyCard').mockImplementation((_tradeId, workId, value) => {
-      trade.workItems.find((work) => work.id === workId)!.safetyCard = value;
-      return true;
-    });
-    safetyCardSelection.change(trade.workItems.map((work) => work.id));
-    expect(update).toHaveBeenCalledTimes(2);
-    expect(trade.workItems.map((work) => work.safetyCard)).toEqual([true, true]);
-    groupMarkup();
-    safetyCardSelection.change([]);
-    expect(trade.workItems.map((work) => work.safetyCard)).toEqual([false, false]);
-    expect([...groupMarkup().matchAll(/aria-pressed="(true|false)"/g)].map((match) => match[1])).toEqual(['true', 'false']);
-    update.mockRestore();
-  });
-  it('職安卡人數下方依有文字工項顯示多選按鈕，重複文字各自保留，狀態反映 safetyCard', () => {
-    const trade = editors();
-    trade.workItems.push({ ...createWorkItem(1), taskTextSnapshot: '拆模', safetyCard: true });
-    trade.workItems.push({ ...createWorkItem(2), taskTextSnapshot: '拆模' });
-    trade.workItems.push({ ...createWorkItem(3), taskTextSnapshot: '  ' });
-    const html = renderToStaticMarkup(<DailyInputs />);
-    const group = html.split('aria-label="列入職安卡的工項"')[1].split('</div>')[0];
-    expect(group.match(/<button\b/g)).toHaveLength(3);
-    expect([...group.matchAll(/aria-pressed="(true|false)"/g)].map((match) => match[1])).toEqual(['false', 'true', 'false']);
-    expect(html.indexOf('data-daily-field="safetyCardHolders"')).toBeLessThan(html.indexOf('aria-label="列入職安卡的工項"'));
-    expect(html.indexOf('aria-label="列入職安卡的工項"')).toBeLessThan(html.indexOf('搜尋或輸入下一個工項'));
-    expect(html).not.toContain('data-work-safety-card');
-    expect(html).not.toContain('role="switch"');
-    const source = readFileSync(new URL('../../src/app/react-daily-inputs.tsx', import.meta.url), 'utf8');
-    const editor = source.split('function WorkEditor(')[1].split('function EntryPreview(')[0];
-    expect(editor).not.toContain('<Switch');
-    expect(source).toMatch(/<ToggleButton[\s\S]*?value=\{work.id\}[\s\S]*?size="lg"/);
-    expect(source).toContain("flexWrap: 'wrap'");
-    expect(source).toContain("minHeight: 'var(--spacing-12)'");
-    expect(source).toContain("overflowWrap: 'anywhere'");
-  });
-
-  it.each([0, 1])('只有 %i 筆有文字工項時隱藏整排職安卡選擇', (count) => {
-    const trade = editors();
-    trade.workItems = trade.workItems.slice(0, count);
-    trade.workItems.push({ ...createWorkItem(1), taskTextSnapshot: '  ' });
-    const html = renderToStaticMarkup(<DailyInputs />);
-    expect(html).not.toContain('列入職安卡的工項');
-    expect(html).not.toContain('列入：');
-  });
-
-  it('多選事件以工項 id 更新異動欄位，取消選取寫入 false，鎖定後不可變更', () => {
-    const trade = editors();
-    trade.workItems.push({ ...createWorkItem(1), taskTextSnapshot: '組模', safetyCard: true });
-    renderToStaticMarkup(<DailyInputs />);
-    const update = vi.spyOn(appState.daily, 'updateWorkItemSafetyCard').mockImplementation((_tradeId, workId, value) => {
-      trade.workItems.find((work) => work.id === workId)!.safetyCard = value;
-      return true;
-    });
-    safetyCardSelection.change(trade.workItems.map((work) => work.id));
-    expect(update).toHaveBeenCalledExactlyOnceWith(trade.id, trade.workItems[0].id, true);
-    expect(trade.workItems.map((work) => work.taskTextSnapshot)).toEqual(['組模', '組模']);
-    update.mockClear();
-    safetyCardSelection.change([trade.workItems[0].id]);
-    expect(update).toHaveBeenCalledExactlyOnceWith(trade.id, trade.workItems[1].id, false);
-    expect(persistEntryDraft).not.toHaveBeenCalled();
-    update.mockClear();
     appState.dateSwitching = true;
-    const lockedHtml = renderToStaticMarkup(<DailyInputs />);
-    const group = lockedHtml.split('aria-label="列入職安卡的工項"')[1].split('</div>')[0];
-    expect(group.match(/<button[^>]*aria-disabled="true"/g)).toHaveLength(2);
-    safetyCardSelection.change([]);
-    expect(update).not.toHaveBeenCalled();
+    renderToStaticMarkup(<DailyInputs />);
+    expect(switchProps.get('不計人數').isDisabled).toBe(true);
+    switchProps.get('不計人數').onChange(true);
+    expect(trade.noWorkerCount).toBeUndefined();
+    appState.dateSwitching = false;
+  });
+  it('工班列顯示職安卡狀態文字（非 Badge）：未調查、人數不符、取得/合計；不計人數不顯示', () => {
+    const trade = editors();
+    const marker = () => buttonProps.get(`職安卡 未調查`);
+    renderToStaticMarkup(<DailyInputs />);
+    expect(marker()).toMatchObject({ 'data-safety-marker': trade.id, size: 'lg', variant: 'ghost' });
+    groupIssues.current = [{ groupKey: `id:${trade.tradeTypeId}`, tradeName: trade.tradeNameSnapshot, kind: 'invalid', message: '人數不符：職稱合計 2 工，工班 3 工' }];
+    trade.tradeTypeId = null; groupIssues.current[0].groupKey = `legacy-name:${trade.tradeNameSnapshot}`;
+    renderToStaticMarkup(<DailyInputs />);
+    expect(buttonProps.has('職安卡 人數不符')).toBe(true);
+    groupIssues.current = [];
+    appState.daily.report.safetyCards = [{ id: 'g', tradeTypeId: null, tradeNameSnapshot: trade.tradeNameSnapshot, sortOrder: 0, createdAt: '', updatedAt: '',
+      safetyRoles: [{ id: 'r', jobTitleId: null, title: '板模工', workerCount: '3', obtained: '3', registrations: [], sortOrder: 0, createdAt: '', updatedAt: '' }] }];
+    groupTotal.current = 3;
+    renderToStaticMarkup(<DailyInputs />);
+    expect(buttonProps.has('職安卡 3/3')).toBe(true);
+    buttonProps.clear();
+    trade.noWorkerCount = true;
+    expect(renderToStaticMarkup(<DailyInputs />)).not.toContain('職安卡');
+  });
+  it('點工班列標記開啟該工班面板（不冒泡到列），純 UI 開關不寫入草稿', () => {
+    const trade = editors();
+    renderToStaticMarkup(<DailyInputs />);
+    const before = structuredClone(appState.daily.report);
+    const stop = vi.fn();
+    buttonProps.get('職安卡 未調查').onClick({ stopPropagation: stop });
+    expect(stop).toHaveBeenCalled();
+    expect(openPanel).toHaveBeenCalledWith(tradeGroupKey(trade));
+    expect(appState.daily.report).toEqual(before);
   });
   it('工項詳細區滿寬，棟與樓層三等欄、位置與備註各一列，操作兩等欄並保留復原契約', () => {
     const source = readFileSync(new URL('../../src/app/react-daily-inputs.tsx', import.meta.url), 'utf8');

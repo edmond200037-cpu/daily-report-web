@@ -45,7 +45,7 @@ describe('React 日報資料列契約', () => {
     });
     expect(html).toContain('未完成');
   });
-  it('展開施工編輯器包含廠商、人數及職安卡人數', () => {
+  it('展開施工編輯器包含廠商、人數及不計人數開關，職安卡移到工班面板', () => {
     const html = dailyMarkup((daily) => {
       const trade = createTrade('鋼筋', '甲', 0);
       daily.report.tradeSections.push(trade);
@@ -53,9 +53,9 @@ describe('React 日報資料列契約', () => {
     });
     expect(html).toContain('data-daily-field="workerCount"');
     expect(html).toContain('data-daily-field="vendorNameSnapshot"');
-    expect(html).toContain('data-daily-field="safetyCardHolders"');
-    expect(html).toContain('職安卡取得人數');
-    expect(html).toContain('空白＝未調查');
+    expect(html).toContain('不計人數');
+    expect(html).not.toContain('data-daily-field="safetyCardHolders"');
+    expect(html).not.toContain('職安卡取得人數');
   });
   it('展開編輯器使用 Typeahead 工項新增列', () => {
     const html = dailyMarkup((daily) => {

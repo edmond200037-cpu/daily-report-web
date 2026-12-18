@@ -12,9 +12,10 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { ToggleButton, ToggleButtonGroup } from '@astryxdesign/core/ToggleButton';
-import { Collapsible } from '@astryxdesign/core/Collapsible';
-import { effectiveSafetyCardWorkIds, safetyCardIssue } from '../daily/safety-card-formatter';
+import { Switch } from '@astryxdesign/core/Switch';
+import { loadNoWorkerCountDefault, saveNoWorkerCountDefault } from '../data/safety-card-memory';
+import { tradeGroupKey } from '../daily/daily-output-model';
+import { SafetyCardSheet, safetyCardMarker } from './react-safety-card-sheet';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import {
   Typeahead,
@@ -34,7 +35,7 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { appState } from './state';
 import { useAppVersion, notifyReact } from './react-store';
 import { isReadOnlySite } from './sync-runtime';
-import { finishTrade, saveContact, saveMaterial, scrollAndFocus } from '../daily/views/daily-events';
+import { finishTrade, openSafetyCardPanel, saveContact, saveMaterial, scrollAndFocus } from '../daily/views/daily-events';
 import {
   commitInputMemories,
   persistEntryDraft,
@@ -479,14 +480,6 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
   );
   const edit = (mutator: () => void) =>
     change(() => appState.daily.updateTradeOutputData(trade.id, mutator));
-  const safetyCardWorks = trade.workItems.filter((work) => work.taskTextSnapshot.trim());
-  const safetyCardIds = effectiveSafetyCardWorkIds(trade);
-  const safetyCardTasks = [...new Set(safetyCardIds.map((id) => trade.workItems.find((work) => work.id === id)!.taskTextSnapshot.trim()).filter(Boolean))].join('、');
-  const safetyIssue = safetyCardIssue(trade);
-  const safetyCardMissing = !trade.safetyCardHolders?.trim();
-  const safetyCardSummary = safetyCardMissing
-    ? '職安卡 未調查'
-    : `職安卡 ${trade.safetyCardHolders}/${trade.workerCount}${safetyCardTasks ? `・${safetyCardTasks}` : ''}`;
   return (
     <VStack
       gap={3}
@@ -542,81 +535,34 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
             })
           }
         />
-        <TextInput
-          label="人數"
-          size="lg"
-          inputMode="decimal"
-          data-daily-field="workerCount"
-          value={trade.workerCount}
-          isDisabled={locked()}
-          onChange={(value) =>
-            edit(() => {
-              trade.workerCount = value;
-            })
-          }
-        />
-      </Grid>
-      <Collapsible
-        trigger={
-          <Text
-            color={safetyCardMissing ? 'accent' : undefined}
-            weight={safetyCardMissing ? 'bold' : undefined}
-            style={{ minHeight: 'var(--spacing-12)', display: 'flex', alignItems: 'center', gap: 'var(--spacing-1)' }}
-          >
-            {safetyCardMissing && <Icon icon="warning" />}
-            {safetyCardSummary}
-          </Text>
-        }
-        isOpen={appState.safetyCardExpandedTradeId === trade.id}
-        onOpenChange={(isOpen) => {
-          appState.safetyCardExpandedTradeId = isOpen ? trade.id : null;
-          notifyReact();
-        }}
-      >
-        <VStack gap={2}>
-          <TextInput
-            label="職安卡取得人數"
-            description="空白＝未調查"
+        <VStack gap={1}>
+          {!trade.noWorkerCount && <TextInput
+            label="人數"
             size="lg"
-            inputMode="numeric"
-            data-daily-field="safetyCardHolders"
-            value={trade.safetyCardHolders ?? ''}
+            inputMode="decimal"
+            data-daily-field="workerCount"
+            value={trade.workerCount}
             isDisabled={locked()}
-            onChange={(value) => change(() => appState.daily.updateSafetyCardHolders(trade.id, value))}
+            onChange={(value) =>
+              edit(() => {
+                trade.workerCount = value;
+              })
+            }
+          />}
+          <Switch
+            label="不計人數"
+            value={trade.noWorkerCount === true}
+            isDisabled={locked()}
+            onChange={(value) => {
+              edit(() => {
+                if (value) trade.noWorkerCount = true;
+                else delete trade.noWorkerCount;
+              });
+              void saveNoWorkerCountDefault(trade.tradeTypeId, value);
+            }}
           />
-          {safetyCardWorks.length > 1 && (
-            <VStack gap={1}>
-              <Text>列入：</Text>
-              <ToggleButtonGroup
-                label="列入職安卡的工項"
-                type="multiple"
-                size="lg"
-                value={safetyCardIds}
-                isDisabled={locked()}
-                style={{ flexWrap: 'wrap', minWidth: 0, gap: 'var(--spacing-2)' }}
-                onChange={(values) => change(() => {
-                  for (const work of trade.workItems) {
-                    const value = values.includes(work.id);
-                    if (value !== (work.safetyCard === true))
-                      appState.daily.updateWorkItemSafetyCard(trade.id, work.id, value);
-                  }
-                })}
-              >
-                {safetyCardWorks.map((work) => (
-                  <ToggleButton
-                    key={work.id}
-                    value={work.id}
-                    label={work.taskTextSnapshot.trim()}
-                    size="lg"
-                    style={{ maxWidth: '100%', minHeight: 'var(--spacing-12)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
-                  />
-                ))}
-              </ToggleButtonGroup>
-            </VStack>
-          )}
         </VStack>
-      </Collapsible>
-      {safetyIssue?.kind === 'invalid' && <Text>{safetyIssue.message}</Text>}
+      </Grid>
       <Typeahead
         key={epoch}
         ref={composerInput}
@@ -939,7 +885,7 @@ function ReadOnlyDailyEntries() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const report = appState.daily.report;
   const groups = [
-    { key: 'trade', label: '施工紀錄', rows: report.tradeSections.map((trade) => ({ id: trade.id, label: `${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`, preview: () => previewTradeEntry(report, trade.id) })) },
+    { key: 'trade', label: '施工紀錄', rows: report.tradeSections.map((trade) => ({ id: trade.id, label: `${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}${safetyCardMarker(report, trade) ? ` · ${safetyCardMarker(report, trade)}` : ''}`, preview: () => previewTradeEntry(report, trade.id) })) },
     { key: 'material', label: '進料', rows: report.standaloneMaterialEntries.map((entry) => ({ id: entry.id, label: `${entry.materialTypeSnapshot} ${entry.itemName} ${entry.quantity} ${entry.unit} ${entry.supplierNameSnapshot}`, preview: () => previewMaterialEntry(report, entry) || '獨立進料尚未連接工種，不會輸出到日報。' })) },
     { key: 'contact', label: '聯絡事項', rows: report.contacts.map((contact) => ({ id: contact.id, label: `${contact.tradeNameSnapshot}｜${contact.vendorNameSnapshot}`, preview: () => previewContactEntry(report, editContactEntry(contact, report.date)) })) },
     { key: 'special', label: '特殊事項', rows: report.specialItems.map((item) => ({ id: item.id, label: item.content.trim() || '（尚未填寫）', preview: () => item.content })) },
@@ -1176,11 +1122,14 @@ export function DailyInputs() {
         <List hasDividers reorderable={reorder('trade')}>
           {report.tradeSections.map((trade) => {
             const works = trade.workItems.filter((work) => work.taskTextSnapshot.trim());
+            const marker = safetyCardMarker(report, trade);
             return <ListItem key={trade.id} itemKey={trade.id} data-trade={trade.id}
               data-daily-action="toggle-trade" swipe={swipe('trade')} isDisabled={locked()}
               onClick={() => { appState.daily.expandedId = trade.id; notifyReact(); }}
               label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`}
-              description={`${duplicateTradeIds.has(trade.id) ? '可能重複 · ' : ''}${trade.status === 'complete' ? '資料齊全' : '未完成'} · ${trade.workerCount ? `${trade.workerCount} 人` : '人數未填'} · ${works[0]?.taskTextSnapshot || '尚未填工項'}${works.length > 1 ? `・另 ${works.length - 1} 項` : ''}`} />;
+              description={`${duplicateTradeIds.has(trade.id) ? '可能重複 · ' : ''}${trade.status === 'complete' ? '資料齊全' : '未完成'} · ${trade.noWorkerCount ? '不計人數' : trade.workerCount ? `${trade.workerCount} 人` : '人數未填'} · ${works[0]?.taskTextSnapshot || '尚未填工項'}${works.length > 1 ? `・另 ${works.length - 1} 項` : ''}`}
+              endContent={marker && <Button label={marker} data-safety-marker={trade.id} size="lg" variant="ghost" isDisabled={locked()}
+                onClick={(event) => { event.stopPropagation(); openSafetyCardPanel(tradeGroupKey(trade)); }} />} />;
           })}
         </List>
       </VStack>
@@ -1242,6 +1191,7 @@ export function DailyInputs() {
           <TradeEditor key={editingTrade.id} trade={editingTrade} />
         </VStack>}
       </EditorSheet>
+      <SafetyCardSheet />
       <EditorSheet label="進料" isOpen={Boolean(appState.materialEditor)} onClose={cancelMaterial}
         footer={<VStack gap={3}>
           {appState.materialEditor && <EntryPreview text={previewMaterialEntry(report, appState.materialEditor.value)}
@@ -1340,6 +1290,11 @@ export function DailyInputs() {
                 );
                 next = `[data-trade-editor="${CSS.escape(created.id)}"] [data-daily-field="${created.vendorNameSnapshot ? 'workerCount' : 'vendorNameSnapshot'}"]`;
                 void save();
+                void loadNoWorkerCountDefault(memory?.id ?? null).then((value) => {
+                  if (!value || locked() || !appState.daily.updateTradeOutputData(created.id, (current) => { current.noWorkerCount = true; })) return;
+                  notifyReact();
+                  void save();
+                }).catch(() => undefined);
               }
               setPicker(null);
               notifyReact();
