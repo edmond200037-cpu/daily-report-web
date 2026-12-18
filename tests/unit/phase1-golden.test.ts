@@ -85,3 +85,11 @@ describe('第一期黃金範例', () => {
     expect(formatSafetyCardReport(report)).not.toContain('模板工班');
   });
 });
+
+describe('第一期實測修正', () => {
+  it('已取得留空視為 0', () => {
+    const report = example();
+    report.safetyCards![3].safetyRoles[0].obtained = '';
+    expect(formatSafetyCardReport(report)).toContain('雜工：粗工(2工-皆已報名116.2.21課程)。');
+  });
+});

@@ -167,6 +167,8 @@ function WorkEditor({ trade, work }: { trade: TradeSection; work: WorkItem }) {
             })
           }
         />
+        {/* 握把點按也能展開；這顆按鈕讓棟／樓層／位置／備註有明顯入口。 */}
+        <Button label={work.note.trim() || work.locationTextSnapshot.trim() || work.startFloorRaw.trim() || work.buildingRaw.trim() ? '備註✓' : '備註'} size="lg" variant="ghost" style={{ flexShrink: 0, paddingInline: 'var(--spacing-2)' }} aria-expanded={details} data-work-details-toggle={work.id} onClick={() => setDetails((open) => !open)} />
       </HStack>
       {details && (
         <VStack gap={2} data-work-details>
@@ -1129,7 +1131,7 @@ export function DailyInputs() {
               onClick={() => { appState.daily.expandedId = trade.id; notifyReact(); }}
               label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`}
               description={`${duplicateTradeIds.has(trade.id) ? '可能重複 · ' : ''}${trade.status === 'complete' ? '資料齊全' : '未完成'} · ${trade.noWorkerCount ? '不計人數' : trade.workerCount ? `${trade.workerCount} 人` : '人數未填'} · ${works[0]?.taskTextSnapshot || '尚未填工項'}${works.length > 1 ? `・另 ${works.length - 1} 項` : ''}`}
-              endContent={marker && <Button label={marker} data-safety-marker={trade.id} size="lg" variant="ghost" isDisabled={locked()}
+              endContent={marker && <Button label={marker} data-safety-marker={trade.id} size="lg" variant="ghost" style={{ marginInlineEnd: 'var(--spacing-4)' }} isDisabled={locked()}
                 onClick={(event) => { event.stopPropagation(); openSafetyCardPanel(tradeGroupKey(trade)); }} />} />;
           })}
         </List>
@@ -1253,6 +1255,7 @@ export function DailyInputs() {
         </VStack>}
       </EditorSheet>
       <Dialog
+        aria-label="選擇工種"
         isOpen={picker !== null}
         onOpenChange={(open) => {
           if (!open) setPicker(null);

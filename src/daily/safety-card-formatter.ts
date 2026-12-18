@@ -29,7 +29,7 @@ function groupIssue(report: DailyReportV3, group: OutputTradeGroup): { kind: 'mi
   let sum = 0;
   for (const role of card.safetyRoles) {
     const registered = role.registrations.reduce((total, item) => total + (countValue(item.count) ? Number(item.count) : 0), 0);
-    if (!role.title.trim() || !positiveInt(role.workerCount) || !countValue(role.obtained) || role.registrations.some((item) => !countValue(item.count) || !item.date.trim())) return { kind: 'invalid', message: '職安卡資料不完整' };
+    if (!role.title.trim() || !positiveInt(role.workerCount) || (role.obtained.trim() !== '' && !countValue(role.obtained)) || role.registrations.some((item) => !countValue(item.count) || !item.date.trim())) return { kind: 'invalid', message: '職安卡資料不完整' };
     if (Number(role.obtained) + registered > Number(role.workerCount)) return { kind: 'invalid', message: '職安卡人數超過職稱人數' };
     sum += Number(role.workerCount);
   }

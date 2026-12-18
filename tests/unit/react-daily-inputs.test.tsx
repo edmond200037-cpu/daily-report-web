@@ -124,7 +124,7 @@ describe('React 日報輸入區', () => {
     expect(trade.noWorkerCount).toBeUndefined();
     appState.dateSwitching = false;
   });
-  it('工班列顯示職安卡狀態文字（非 Badge）：未調查、人數不符、取得/合計；不計人數不顯示', () => {
+  it('工班列顯示職安卡狀態文字（非 Badge）：未調查、人數不符、已填；不計人數不顯示', () => {
     const trade = editors();
     const marker = () => buttonProps.get(`職安卡 未調查`);
     renderToStaticMarkup(<DailyInputs />);
@@ -138,7 +138,7 @@ describe('React 日報輸入區', () => {
       safetyRoles: [{ id: 'r', jobTitleId: null, title: '板模工', workerCount: '3', obtained: '3', registrations: [], sortOrder: 0, createdAt: '', updatedAt: '' }] }];
     groupTotal.current = 3;
     renderToStaticMarkup(<DailyInputs />);
-    expect(buttonProps.has('職安卡 3/3')).toBe(true);
+    expect(buttonProps.has('職安卡 已填')).toBe(true);
     buttonProps.clear();
     trade.noWorkerCount = true;
     expect(renderToStaticMarkup(<DailyInputs />)).not.toContain('職安卡');

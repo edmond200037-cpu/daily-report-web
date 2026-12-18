@@ -37,7 +37,7 @@ export function safetyCardMarker(report: DailyReportV3, trade: TradeSection): st
   if (issue) return `職安卡 ${issue.message.replace(/^職安卡/, '').split('：')[0]}`;
   const group = findSafetyCardGroup(report, trade);
   if (!group?.safetyRoles.length) return '職安卡 未調查';
-  return `職安卡 ${group.safetyRoles.reduce((sum, role) => sum + count(role.obtained), 0)}/${safetyCardTradeTotal(report, key)}`;
+  return '職安卡 已填';
 }
 
 function RegistrationRow({ group, role, registration, dates }: { group: SafetyCardGroup; role: SafetyCardRole; registration: SafetyCardRole['registrations'][number]; dates: string[] }) {
