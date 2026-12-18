@@ -3,7 +3,7 @@ import type { DailyReportV3, MaterialEntry } from '../domain/daily';
 
 export interface MemoryCandidateGroup { kind: MemoryKind; rows: MemoryCandidate[]; }
 
-const kindOrder: MemoryKind[] = ['sites', 'trades', 'vendors', 'tasks', 'locations', 'material-types', 'material-items'];
+const kindOrder: MemoryKind[] = ['sites', 'trades', 'vendors', 'tasks', 'job-titles', 'locations', 'material-types', 'material-items'];
 const normalized = (value: string | undefined): string => (value ?? '').trim().replace(/　/g, ' ').replace(/\s+/g, ' ').toLocaleLowerCase('en-US');
 const candidateOrder = (a: MemoryCandidate, b: MemoryCandidate): number =>
   b.usageCount - a.usageCount
