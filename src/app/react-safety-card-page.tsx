@@ -72,16 +72,20 @@ function GroupEditor({ groupKey, title, dates }: { groupKey: string; title: stri
   </VStack>;
 }
 
+// 只放 UI 狀態：開關 Sheet 不寫入草稿、不產生 mutation。頁面與底部預覽列共用，改動後 notifyReact 重繪。
+let editingKey: string | null = null;
+export const setEditing = (key: string | null) => { editingKey = key; notifyReact(); };
+const openGroup = (key: string) => { prepareSafetyCardGroups(); setEditing(key); };
+
 export function SafetyCardPage() {
   useAppVersion();
   const [dates, setDates] = useState<string[]>([]);
-  // 只放 UI 狀態：開關 Sheet 不寫入草稿、不產生 mutation。預覽「填寫」帶來的目標直接打開該工班。
-  const [editing, setEditing] = useState<string | null>(() => appState.safetyCardTarget);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  // 預覽「填寫」帶來的目標直接打開該工班。
+  if (appState.safetyCardTarget) editingKey = appState.safetyCardTarget;
   useEffect(() => {
     let live = true;
     void loadSafetyCourseDates(localToday()).then((rows) => { if (live) setDates(rows); }).catch(() => undefined);
-    return () => { live = false; };
+    return () => { live = false; editingKey = null; };
   }, []);
   useEffect(() => {
     prepareSafetyCardGroups();
@@ -89,37 +93,47 @@ export function SafetyCardPage() {
   }, []);
   const report = appState.daily.report;
   const groups = safetyCardGroups(report);
-  const issues = safetyCardGroupIssues(report);
-  const preview = formatSafetyCardReport(report);
-  const editingGroup = groups.find((group) => group.key === editing);
+  const editingGroup = groups.find((group) => group.key === editingKey);
   const switching = appState.workspaceSwitching || appState.dateSwitching;
-  const uninvestigated = groups.filter((group) => groupStatus(report, group.key) === '未調查').length;
   const closeEditor = () => setEditing(null);
-  const open = (key: string) => { prepareSafetyCardGroups(); setEditing(key); };
   return <VStack gap={4} padding={4} as="main" aria-label="職安卡">
     <VStack gap={3} as="section" className="daily-section" aria-label="職安卡工班">
       <Heading level={2}>職安卡</Heading>
       {groups.length === 0 && <Text type="supporting">今日沒有需要職安卡的工班</Text>}
       <List hasDividers>
         {groups.map((group) => <ListItem key={group.key} itemKey={group.key} data-safety-group-row={group.key} isDisabled={switching}
-          label={group.title} onClick={() => open(group.key)}
+          label={group.title} onClick={() => openGroup(group.key)}
           description={`${groupStatus(report, group.key)} · 合計 ${safetyCardTradeTotal(report, group.key)} 工 · ${rolesSummary(report, group.key)}`} />)}
       </List>
     </VStack>
-    <HStack gap={3} vAlign="center" data-safety-review>
-      <Text type="supporting" maxLines={2}>{groups.length} 個工班 · {uninvestigated ? `${uninvestigated} 個未調查` : issues.length ? `${issues.length} 個需補填` : '齊全'}</Text>
-      <Button label="檢查與預覽" variant="primary" size="lg" data-daily-action="toggle-safety-preview" isDisabled={switching} onClick={() => setPreviewOpen(true)} />
-    </HStack>
     <BottomSheet label="職安卡" isOpen={Boolean(editingGroup)} onOpenChange={(value) => { if (!value) closeEditor(); }} purpose="info" height="tall" padding={0}>
       <Layout height="fill" content={<LayoutContent padding={4} label="職安卡">
         {editingGroup && <GroupEditor key={editingGroup.key} groupKey={editingGroup.key} title={editingGroup.title} dates={dates} />}
       </LayoutContent>} footer={<LayoutFooter hasDivider padding={4} label="職安卡操作"><Button label="完成" size="lg" variant="primary" onClick={closeEditor} /></LayoutFooter>} />
     </BottomSheet>
+  </VStack>;
+}
+
+/** 固定在畫面底部的摘要與「檢查與預覽」，比照日報 DailyReview（由 Shell 放進 WorkspaceFrame footer）。 */
+export function SafetyCardReview() {
+  useAppVersion();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const report = appState.daily.report;
+  const groups = safetyCardGroups(report);
+  const issues = safetyCardGroupIssues(report);
+  const preview = formatSafetyCardReport(report);
+  const switching = appState.workspaceSwitching || appState.dateSwitching;
+  const uninvestigated = groups.filter((group) => groupStatus(report, group.key) === '未調查').length;
+  return <VStack paddingBlock={2} paddingInline={4}>
+    <HStack gap={3} vAlign="center" data-safety-review>
+      <Text type="supporting" maxLines={2}>{groups.length} 個工班 · {uninvestigated ? `${uninvestigated} 個未調查` : issues.length ? `${issues.length} 個需補填` : '齊全'}</Text>
+      <Button label="檢查與預覽" variant="primary" size="lg" data-daily-action="toggle-safety-preview" isDisabled={switching} onClick={() => setPreviewOpen(true)} />
+    </HStack>
     <BottomSheet label="檢查與預覽" isOpen={previewOpen} onOpenChange={setPreviewOpen} height="hug" padding={0}>
       <Layout height="fill" style={{ height: '70dvh' }} content={<LayoutContent padding={4} label="職安卡預覽文字"><VStack gap={4} data-safety-preview>
         <Heading level={2}>檢查與預覽</Heading>
         <List hasDividers>{issues.map((issue) => <ListItem key={issue.groupKey} label={issue.tradeName} description={issue.message}
-          endContent={!isReadOnlySite() && <Button label="填寫" data-daily-action="fix-safety-card" size="lg" isDisabled={switching} onClick={() => { setPreviewOpen(false); open(issue.groupKey); }} />} />)}</List>
+          endContent={!isReadOnlySite() && <Button label="填寫" data-daily-action="fix-safety-card" size="lg" isDisabled={switching} onClick={() => { setPreviewOpen(false); openGroup(issue.groupKey); }} />} />)}</List>
         <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit', margin: 0 }}>{preview || '尚無可輸出的職安卡'}</pre>
       </VStack></LayoutContent>} footer={<LayoutFooter hasDivider padding={4} label="預覽固定操作"><VStack gap={2}>
         <Button label="複製職安卡" size="lg" variant="primary" data-daily-action="copy-safety-card" isDisabled={!preview || issues.length > 0 || switching} clickAction={() => copySafetyCard()} />

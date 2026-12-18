@@ -9,7 +9,7 @@ import { DailyContext, DailyReview } from './react-daily';
 import { DailyAddBar } from './react-daily-addbar';
 import { ConfirmationDialog } from './react-confirm';
 import { TodayPage } from './react-today';
-import { SafetyCardPage } from './react-safety-card-page';
+import { SafetyCardPage, SafetyCardReview } from './react-safety-card-page';
 
 // Frame follows shell-top-nav: navigation above one centered content region.
 function Shell() {
@@ -24,7 +24,7 @@ function Shell() {
   const safetyCard = route?.module === 'daily' && route.page === 'safety-card';
   const shellPage = history || today || safetyCard;
   const selected = today ? 'today' : location.hash.startsWith('#settings') ? 'settings' : route?.module === 'water-level' ? 'water-level' : 'daily';
-  return <WorkspaceFrame selected={selected} title={report ? `${formatDate(report.date)}${report.siteNameSnapshot ? `｜${report.siteNameSnapshot}` : ''}` : undefined} footer={daily ? <DailyReview /> : undefined} addBar={daily ? <DailyAddBar /> : undefined}>
+  return <WorkspaceFrame selected={selected} title={report ? `${formatDate(report.date)}${report.siteNameSnapshot ? `｜${report.siteNameSnapshot}` : ''}` : undefined} footer={daily ? <DailyReview /> : safetyCard ? <SafetyCardReview /> : undefined} addBar={daily ? <DailyAddBar /> : undefined}>
         <ConfirmationDialog />
         {daily && <DailyContext />}
         {history && <ReportHistoryList reports={appState.finalizedReports} />}

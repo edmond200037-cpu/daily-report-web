@@ -5,7 +5,7 @@ import { dailyMarkup } from './helpers/react-daily';
 import { appState } from '../../src/app/state';
 import { DailyReview } from '../../src/app/react-daily';
 import { RoleRow, unobtained } from '../../src/app/react-safety-card-sheet';
-import { SafetyCardPage, prepareSafetyCardGroups } from '../../src/app/react-safety-card-page';
+import { SafetyCardPage, SafetyCardReview, prepareSafetyCardGroups, setEditing } from '../../src/app/react-safety-card-page';
 import { createTrade, createWorkItem } from '../../src/domain/daily';
 import { tradeGroupKey } from '../../src/daily/daily-output-model';
 import { copySafetyCard, openSafetyCardPage } from '../../src/daily/views/daily-events';
@@ -122,7 +122,8 @@ describe('職安卡預覽與複製', () => {
 // 外層只列工班；編輯 Sheet 內容在有目標（點列或預覽「填寫」）時才出現。
 const renderPage = (open = true) => {
   appState.safetyCardTarget = open ? tradeGroupKey(appState.daily.report.tradeSections[0]) : null;
-  return renderToStaticMarkup(<SafetyCardPage />);
+  setEditing(null);
+  return renderToStaticMarkup(<><SafetyCardPage /><SafetyCardReview /></>);
 };
 
 describe('職安卡整頁', () => {

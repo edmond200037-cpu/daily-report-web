@@ -112,7 +112,8 @@ describe('檢視者呈現契約', () => {
 
 describe('職安卡整頁（檢視者）', () => {
   it('檢視者看得到工班與職稱，但所有編輯控制停用', async () => {
-    const { SafetyCardPage } = await import('../../src/app/react-safety-card-page');
+    const { SafetyCardPage: Page, SafetyCardReview } = await import('../../src/app/react-safety-card-page');
+    const SafetyCardPage = () => <><Page /><SafetyCardReview /></>;
     const { prepareSafetyCardGroups } = await import('../../src/app/react-safety-card-page');
     const html = render(SafetyCardPage, 'viewer', () => {
       const trade = createTrade('模板', '', 0, 'trade-1'); trade.workerCount = '2';
