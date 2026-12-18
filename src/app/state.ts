@@ -51,6 +51,8 @@ class AppState {
   renderToken = 0;
   /** 進入職安卡整頁後要捲動、聚焦的工班（tradeGroupKey）。純 UI 狀態，不存檔。 */
   safetyCardTarget: string | null = null;
+  /** 設為 true 後導向 #daily，DailyReview 掛載時自動打開「檢查與預覽」（今日首頁的定稿入口使用）。純 UI 狀態。 */
+  safetyCardReopenPreview = false;
   dailyBasicsExpanded = false;
   justAddedEntry: { kind: 'trade' | 'special'; id: string } | null = null;
   dailyCopyFeedback = '';

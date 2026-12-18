@@ -92,6 +92,9 @@ export function DailyContext() {
 export function DailyReview() {
   useAppVersion();
   const [open, setOpen] = useState(false);
+  // 首頁定稿入口：設旗標後導向 #daily，掛載時自動打開預覽。
+  const reopen = appState.safetyCardReopenPreview;
+  useEffect(() => { if (reopen) { appState.safetyCardReopenPreview = false; setOpen(true); } }, [reopen]);
   const finalFocusRef = useRef<HTMLElement | null>(null);
   const report = appState.daily.report;
   const drafts = report.tradeSections.filter((trade) => trade.status === 'draft');
