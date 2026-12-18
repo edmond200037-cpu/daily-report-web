@@ -12,7 +12,7 @@ type ChildKind = Parameters<typeof saveTradeSettings>[1] & Parameters<typeof del
 
 export function TradeSettings({ query, openParentId, finalFocusRef, onParentClose }: { query: string; openParentId?: string | null; finalFocusRef?: RefObject<HTMLElement | null>; onParentClose?: () => void }) {
   const isReadOnly = isReadOnlySite();
-  const groups = ([['tasks', '工項', appState.settingsAllTasks], ['vendors', '廠商', appState.settingsAllVendors], ['jobTitles', '職稱', appState.settingsAllJobTitles]] as const).map(([key, label, rows]) => ({
+  const groups = ([['tasks', '工項', appState.settingsAllTasks], ['vendors', '廠商', appState.settingsAllVendors], ['job-titles', '職稱', appState.settingsAllJobTitles]] as const).map(([key, label, rows]) => ({
     key, label, fieldLabel: `${label}名稱`,
     items: (parent: { id: string }) => rows.filter((row) => row.tradeTypeId === parent.id).map((row) => ({ id: row.id, value: row.name })),
   }));
