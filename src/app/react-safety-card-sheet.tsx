@@ -44,7 +44,7 @@ function RegistrationRow({ group, role, registration, dates }: { group: SafetyCa
     notifyReact();
   };
   return <VStack gap={2} data-safety-registration={registration.id}>
-    <Grid columns={2} gap={2}>
+    <Grid columns={1} gap={2}>
       <DateInput label="課程日期" size="lg" presentation="native" value={(registration.date || null) as ComponentProps<typeof DateInput>['value']} isDisabled={locked()} onChange={(date) => setDate(date ? String(date) : '')} />
       <TextInput label="報名人數" size="lg" inputMode="numeric" value={registration.count} isDisabled={locked()}
         onChange={(value) => { if (locked()) return; daily.updateSafetyRegistration(group.id, role.id, registration.id, { count: value }); notifyReact(); }} />
