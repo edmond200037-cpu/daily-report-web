@@ -134,7 +134,8 @@ class AppState {
 export const appState = new AppState();
 export type AppRoute =
   | { module: 'daily'; page: 'main' }
-  | { module: 'daily'; page: 'settings' | 'history' }
+  | { module: 'daily'; page: 'settings' | 'history' | 'safety-card' }
+  | { module: 'today'; page: 'main' }
   | { module: 'water-level'; page: 'main' }
   | { module: 'water-level'; page: 'settings' }
   | { module: 'settings'; page: 'home' | 'memory' | 'data' }

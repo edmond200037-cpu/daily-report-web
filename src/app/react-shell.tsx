@@ -7,6 +7,8 @@ import { useAppVersion } from './react-store';
 import { DailyContext, DailyReview } from './react-daily';
 import { DailyAddBar } from './react-daily-addbar';
 import { ConfirmationDialog } from './react-confirm';
+import { TodayPage } from './react-today';
+import { SafetyCardPage } from './react-safety-card-page';
 
 // Frame follows shell-top-nav: navigation above one centered content region.
 function Shell() {
@@ -16,13 +18,18 @@ function Shell() {
   const route = appState.renderedRoute;
   const daily = route?.module === 'daily' && route.page === 'main';
   const history = route?.module === 'daily' && route.page === 'history';
+  const today = route?.module === 'today';
+  const safetyCard = route?.module === 'daily' && route.page === 'safety-card';
+  const shellPage = history || today || safetyCard;
   const selected = location.hash.startsWith('#settings') ? 'settings'
     : route?.module === 'water-level' ? 'water-level' : 'daily';
   return <WorkspaceFrame selected={selected} footer={daily ? <DailyReview /> : undefined} addBar={daily ? <DailyAddBar /> : undefined}>
         <ConfirmationDialog />
         {daily && <DailyContext />}
         {history && <ReportHistoryList reports={appState.finalizedReports} />}
-        <section ref={host} hidden={history} aria-label="工作內容" />
+        {today && <TodayPage />}
+        {safetyCard && <SafetyCardPage />}
+        <section ref={host} hidden={shellPage} aria-label="工作內容" />
   </WorkspaceFrame>;
 }
 

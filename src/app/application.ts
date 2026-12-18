@@ -56,6 +56,8 @@ export function parseRoute(hash: string): AppRoute {
   if (normalized === '#daily') return { module: 'daily', page: 'main' };
   if (normalized === '#daily/settings') return { module: 'daily', page: 'settings' };
   if (normalized === '#daily/history') return { module: 'daily', page: 'history' };
+  if (normalized === '#daily/safety-card') return { module: 'daily', page: 'safety-card' };
+  if (normalized === '#today') return { module: 'today', page: 'main' };
   if (normalized === '#water-level') return { module: 'water-level', page: 'main' };
   if (normalized === '#water-level/settings') return { module: 'water-level', page: 'settings' };
   return { module: 'daily', page: 'main' };
@@ -112,6 +114,7 @@ export async function renderApp(): Promise<void> {
       settings.mountSettingsPage();
       return;
     }
+    if (route.module === 'today') { restoreEntryScope(); persistEntryDraft(); unmountContent(); return; }
     if (route.module === 'daily') {
       if (route.page === 'main') {
         // 設定頁改過主檔後回到日報，建議清單要讀到最新記憶
