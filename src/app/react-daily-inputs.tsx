@@ -15,7 +15,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { loadNoWorkerCountDefault, saveNoWorkerCountDefault } from '../data/safety-card-memory';
 import { tradeGroupKey } from '../daily/daily-output-model';
-import { SafetyCardSheet, safetyCardMarker } from './react-safety-card-sheet';
+import { safetyCardMarker } from './react-safety-card-sheet';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import {
   Typeahead,
@@ -35,7 +35,7 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { appState } from './state';
 import { useAppVersion, notifyReact } from './react-store';
 import { isReadOnlySite } from './sync-runtime';
-import { finishTrade, openSafetyCardPanel, saveContact, saveMaterial, scrollAndFocus } from '../daily/views/daily-events';
+import { finishTrade, openSafetyCardPage, saveContact, saveMaterial, scrollAndFocus } from '../daily/views/daily-events';
 import {
   commitInputMemories,
   persistEntryDraft,
@@ -1132,7 +1132,7 @@ export function DailyInputs() {
               label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`}
               description={`${duplicateTradeIds.has(trade.id) ? '可能重複 · ' : ''}${trade.status === 'complete' ? '資料齊全' : '未完成'} · ${trade.noWorkerCount ? '不計人數' : trade.workerCount ? `${trade.workerCount} 人` : '人數未填'} · ${works[0]?.taskTextSnapshot || '尚未填工項'}${works.length > 1 ? `・另 ${works.length - 1} 項` : ''}`}
               endContent={marker && <Button label={marker} data-safety-marker={trade.id} size="lg" variant="ghost" style={{ marginInlineEnd: 'var(--spacing-4)' }} isDisabled={locked()}
-                onClick={(event) => { event.stopPropagation(); openSafetyCardPanel(tradeGroupKey(trade)); }} />} />;
+                onClick={(event) => { event.stopPropagation(); openSafetyCardPage(tradeGroupKey(trade)); }} />} />;
           })}
         </List>
       </VStack>
@@ -1194,7 +1194,6 @@ export function DailyInputs() {
           <TradeEditor key={editingTrade.id} trade={editingTrade} />
         </VStack>}
       </EditorSheet>
-      <SafetyCardSheet />
       <EditorSheet label="進料" isOpen={Boolean(appState.materialEditor)} onClose={cancelMaterial}
         footer={<VStack gap={3}>
           {appState.materialEditor && <EntryPreview text={previewMaterialEntry(report, appState.materialEditor.value)}

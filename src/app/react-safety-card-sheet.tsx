@@ -1,11 +1,8 @@
-import { useEffect, useMemo, useState, type ComponentProps } from 'react';
-import { BottomSheet } from '@astryxdesign/core/BottomSheet';
+import { useMemo, type ComponentProps } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { DateInput } from '@astryxdesign/core/DateInput';
 import { Grid } from '@astryxdesign/core/Grid';
-import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
-import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
@@ -15,15 +12,13 @@ import { SuggestInput } from './react-suggest-input';
 import { appState } from './state';
 import { notifyReact } from './react-store';
 import { isReadOnlySite } from './sync-runtime';
-import { closeSafetyCardPanel } from '../daily/views/daily-events';
 import { showEntrySaveError } from '../daily/views/daily-entry';
 import { tradeGroupKey } from '../daily/daily-output-model';
-import { findSafetyCardGroup, safetyCardGroupIssues, safetyCardTradeTotal } from '../daily/safety-card-formatter';
-import { loadJobTitleSuggestions, loadSafetyCourseDates, rememberSafetyCourseDate } from '../data/safety-card-memory';
-import { localToday } from '../format/date-format';
+import { findSafetyCardGroup, safetyCardGroupIssues } from '../daily/safety-card-formatter';
+import { rememberSafetyCourseDate } from '../data/safety-card-memory';
 import type { DailyReportV3, SafetyCardGroup, SafetyCardRole, TradeSection } from '../domain/daily';
 
-const locked = () => isReadOnlySite() || appState.dateSwitching || appState.workspaceSwitching;
+export const locked = () => isReadOnlySite() || appState.dateSwitching || appState.workspaceSwitching;
 const count = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value) : 0);
 /** 2027-01-15 -> 116.1.15（與職安卡輸出同格式）。 */
 const courseLabel = (date: string) => { const [y, m, d] = date.split('-').map(Number); return y ? `${y - 1911}.${m}.${d}` : date; };
@@ -61,7 +56,7 @@ function RegistrationRow({ group, role, registration, dates }: { group: SafetyCa
   </VStack>;
 }
 
-function RoleRow({ group, role, titles, dates }: { group: SafetyCardGroup; role: SafetyCardRole; titles: string[]; dates: string[] }) {
+export function RoleRow({ group, role, titles, dates }: { group: SafetyCardGroup; role: SafetyCardRole; titles: string[]; dates: string[] }) {
   const daily = appState.daily;
   const showToast = useToast();
   const source = useMemo<SearchSource>(() => ({
@@ -77,64 +72,33 @@ function RoleRow({ group, role, titles, dates }: { group: SafetyCardGroup; role:
     const dismiss = showToast({ body: '已刪除職稱，6 秒內可復原', autoHideDuration: 6000,
       endContent: <Button label="復原" size="lg" onClick={() => { if (locked()) return; restore(); dismiss(); notifyReact(); }} /> });
   };
+  // 新增報名時人數預設為尚未取得的工數，少打一次。
+  const addRegistration = () => {
+    if (locked()) return;
+    const rest = unobtained(role);
+    const registration = daily.addSafetyRegistration(group.id, role.id);
+    if (registration && rest > 0) daily.updateSafetyRegistration(group.id, role.id, registration.id, { count: String(rest) });
+    notifyReact();
+  };
   const rest = unobtained(role);
   return <VStack gap={3} as="section" aria-label={role.title || '職稱'} data-safety-role={role.id}>
-    <SuggestInput label="職稱" searchSource={source} value={role.title} isDisabled={locked()} onChange={setTitle} onPick={(item: SearchableItem) => setTitle(item.label)} />
-    <Grid columns={2} gap={2}>
+    <Grid columns={3} gap={2}>
+      <SuggestInput label="職稱" searchSource={source} value={role.title} isDisabled={locked()} onChange={setTitle} onPick={(item: SearchableItem) => setTitle(item.label)} />
       <TextInput label="人數" size="lg" inputMode="numeric" value={role.workerCount} isDisabled={locked()}
         onChange={(value) => { if (locked()) return; daily.updateSafetyRole(group.id, role.id, { workerCount: value }); notifyReact(); }} />
-      <TextInput label="已取得人數" size="lg" inputMode="numeric" value={role.obtained} isDisabled={locked()}
+      <TextInput label="已取得" size="lg" inputMode="numeric" value={role.obtained} isDisabled={locked()}
         onChange={(value) => { if (locked()) return; daily.updateSafetyRole(group.id, role.id, { obtained: value }); notifyReact(); }} />
     </Grid>
+    {!role.title.trim() && titles.length > 0 && <HStack gap={2} wrap="wrap" data-safety-title-suggestions>
+      {titles.slice(0, 5).map((name) => <Button key={name} label={name} size="lg" variant="secondary" isDisabled={locked()} onClick={() => setTitle(name)} />)}
+    </HStack>}
     {role.registrations.map((registration) => <RegistrationRow key={registration.id} group={group} role={role} registration={registration} dates={dates} />)}
     <HStack gap={2} vAlign="center" hAlign="between">
       <Text data-safety-unobtained>{rest < 0 ? '人數超過職稱人數' : `未取得 ${rest} 工`}</Text>
       <HStack gap={2}>
-        <Button label="新增報名" size="lg" variant="secondary" isDisabled={locked()} onClick={() => { if (locked()) return; daily.addSafetyRegistration(group.id, role.id); notifyReact(); }} />
+        <Button label="新增報名" size="lg" variant="secondary" isDisabled={locked()} onClick={addRegistration} />
         <Button label="刪除職稱" size="lg" variant="ghost" isDisabled={locked()} onClick={remove} />
       </HStack>
     </HStack>
   </VStack>;
-}
-
-function PanelBody({ groupKey }: { groupKey: string }) {
-  const report = appState.daily.report;
-  const found = appState.daily.safetyCardGroupFor(groupKey);
-  const tradeTypeId = found?.trade.tradeTypeId ?? null;
-  const [titles, setTitles] = useState<string[]>([]);
-  const [dates, setDates] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
-    void loadJobTitleSuggestions(tradeTypeId).then((rows) => { if (live) setTitles(rows); }).catch(() => undefined);
-    void loadSafetyCourseDates(localToday()).then((rows) => { if (live) setDates(rows); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [tradeTypeId]);
-  if (!found?.group) return null;
-  const group = found.group;
-  const issue = safetyCardGroupIssues(report).find((row) => row.groupKey === groupKey);
-  const holders = report.tradeSections.filter((row) => tradeGroupKey(row) === groupKey).reduce((sum, row) => sum + count(row.safetyCardHolders ?? ''), 0);
-  const hasHolders = report.tradeSections.some((row) => tradeGroupKey(row) === groupKey && row.safetyCardHolders?.trim());
-  const title = found.trade.tradeNameSnapshot || '工班';
-  return <Layout height="fill"
-    content={<LayoutContent padding={4} label="工班職安卡"><VStack gap={4}>
-      <Heading level={2}>{title}　合計 {safetyCardTradeTotal(report, groupKey)} 工</Heading>
-      {hasHolders && <Text type="supporting">原填：{holders} 人取得</Text>}
-      {group.safetyRoles.map((role) => <RoleRow key={role.id} group={group} role={role} titles={titles} dates={dates} />)}
-    </VStack></LayoutContent>}
-    footer={<LayoutFooter hasDivider padding={4} label="職安卡操作"><VStack gap={3}>
-      <Text role="status" data-safety-issue>{issue ? issue.message : '職安卡資料完整'}</Text>
-      <HStack gap={2}>
-        <Button label="新增職稱" size="lg" variant="secondary" isDisabled={locked()} onClick={() => { if (locked()) return; appState.daily.addSafetyRole(group.id); notifyReact(); }} />
-        <Button label="完成" size="lg" variant="primary" onClick={closeSafetyCardPanel} />
-      </HStack>
-    </VStack></LayoutFooter>} />;
-}
-
-/** 工班職安卡面板：開關只改 UI 狀態，不寫入草稿。 */
-export function SafetyCardSheet() {
-  const panel = appState.safetyCardPanel;
-  const isOpen = Boolean(panel && appState.daily.safetyCardGroupFor(panel.groupKey)?.group);
-  return <BottomSheet label="工班職安卡" isOpen={isOpen} onOpenChange={(open) => { if (!open) closeSafetyCardPanel(); }} purpose="info" height="tall" padding={0}>
-    {panel && isOpen && <PanelBody groupKey={panel.groupKey} />}
-  </BottomSheet>;
 }

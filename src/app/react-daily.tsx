@@ -18,7 +18,7 @@ import { useAppVersion } from './react-store';
 import { activeDailyEditorDialog, automaticDateNotice, switchDailyDate } from './workspace-events';
 import { selectSharedSiteFromWorkspace } from '../account/account-controller';
 import { selectDailySite } from '../daily/views/daily-entry';
-import { focusTrade, openSafetyCardPanel, copySafetyCard, copyDaily, finalizeDaily } from '../daily/views/daily-events';
+import { focusTrade, openSafetyCardPage, copySafetyCard, copyDaily, finalizeDaily } from '../daily/views/daily-events';
 import { isReadOnlySite } from './sync-runtime';
 import { ReadOnlyNotice } from './react-read-only';
 import { formatDailyReport } from '../daily/daily-formatter';
@@ -92,9 +92,6 @@ export function DailyContext() {
 export function DailyReview() {
   useAppVersion();
   const [open, setOpen] = useState(false);
-  // 從預覽開啟的職安卡面板關閉後，回到預覽。
-  const reopen = appState.safetyCardReopenPreview;
-  useEffect(() => { if (reopen) { appState.safetyCardReopenPreview = false; setOpen(true); } }, [reopen]);
   const finalFocusRef = useRef<HTMLElement | null>(null);
   const report = appState.daily.report;
   const drafts = report.tradeSections.filter((trade) => trade.status === 'draft');
@@ -125,8 +122,7 @@ export function DailyReview() {
         <List hasDividers>{safetyIssues.map((issue) => <ListItem key={issue.groupKey} label={issue.tradeName}
           description={issue.message}
           endContent={!isReadOnlySite() && <Button label="填寫" data-daily-action="fix-safety-card" data-group-key={issue.groupKey} size="lg" isDisabled={locked} onClick={() => {
-            // 面板是另一張 BottomSheet：先關預覽，面板關閉後由 safetyCardReopenPreview 回到預覽。
-            if (openSafetyCardPanel(issue.groupKey, true)) changeOpen(false);
+            if (openSafetyCardPage(issue.groupKey)) changeOpen(false);
           }} />} />)}</List>
         <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{safetyPreview || '尚無職安卡資料'}</pre>
         <Button label="查看近 7 天" href="#daily/history" size="lg" />

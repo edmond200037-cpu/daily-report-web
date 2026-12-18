@@ -109,3 +109,20 @@ describe('檢視者呈現契約', () => {
     expect(readOnlyDailyActions.has('finalize')).toBe(false);
   });
 });
+
+describe('職安卡整頁（檢視者）', () => {
+  it('檢視者看得到工班與職稱，但所有編輯控制停用', async () => {
+    const { SafetyCardPage } = await import('../../src/app/react-safety-card-page');
+    const { prepareSafetyCardGroups } = await import('../../src/app/react-safety-card-page');
+    const html = render(SafetyCardPage, 'viewer', () => {
+      const trade = createTrade('模板', '', 0, 'trade-1'); trade.workerCount = '2';
+      appState.daily.report.tradeSections = [trade];
+      appState.accountActiveSiteId = null; appState.accountActiveSiteRole = null;
+      prepareSafetyCardGroups();
+      appState.accountActiveSiteId = 'site'; appState.accountActiveSiteRole = 'viewer';
+    });
+    expect(html).toContain('模板'); expect(html).toContain('複製職安卡');
+    for (const label of ['新增職稱', '新增報名', '刪除職稱']) expect(html).toMatch(new RegExp(`aria-disabled="true"[^>]*>(?:(?!</button>).)*${label}`));
+    expect(html).not.toMatch(/<input(?![^>]*disabled)[^>]*inputMode="numeric"/);
+  });
+});
