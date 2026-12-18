@@ -469,6 +469,12 @@ export async function mergeMemoryBackup(raw: unknown): Promise<MemoryMergeSummar
     if (importedTemplates?.templates) { const current = existing.app_settings.find((row) => row.id === TEMPLATE_KEY) as { id: string; templates?: SpecialTemplate[] } | undefined; const templates = current?.templates ?? []; const additions = importedTemplates.templates.filter((template): template is SpecialTemplate => isRecord(template) && typeof template.text === 'string' && Boolean(cleanName(template.text))).filter((template) => !templates.some((currentTemplate) => currentTemplate.normalizedName === normalizeName(template.text))).map((template) => ({ ...template, id: crypto.randomUUID(), text: cleanName(template.text), normalizedName: normalizeName(template.text), createdAt: template.createdAt || stamp, updatedAt: stamp }));
       additions.forEach((template) => { templates.push(template); summary.added += 1; }); if (additions.length) tx.objectStore('app_settings').put({ id: TEMPLATE_KEY, templates });
     }
+    // 本機偏好：首頁顯示只在本機沒有時採用匯入值（不覆蓋）；課程日期取聯集。
+    const importedSetting = (id: string) => rows(payload.data.app_settings).find((row) => isRecord(row) && row.id === id) as Record<string, unknown> | undefined;
+    const visibility = importedSetting('home-visibility');
+    if (visibility && !existing.app_settings.some((row) => row.id === 'home-visibility')) tx.objectStore('app_settings').put(Object.fromEntries(Object.entries({ id: 'home-visibility', daily: visibility.daily, safetyCard: visibility.safetyCard, water: visibility.water, finalize: visibility.finalize }).filter(([, value]) => value === 'home-visibility' || typeof value === 'boolean')));
+    const importedDates = importedSetting('safety-course-dates')?.dates;
+    if (Array.isArray(importedDates)) { const current = (existing.app_settings.find((row) => row.id === 'safety-course-dates') as { dates?: string[] } | undefined)?.dates ?? []; const dates = [...new Set([...current, ...importedDates.filter((date): date is string => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date))])].sort(); if (dates.length !== current.length) tx.objectStore('app_settings').put({ id: 'safety-course-dates', dates }); }
     await txDone(tx); return summary;
   } finally { database.close(); }
 }

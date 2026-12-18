@@ -220,3 +220,17 @@ describe('損壞資料備份欄位不上雲', () => {
     expect(JSON.stringify(changes)).not.toContain('invalid');
   });
 });
+
+describe('備份匯入本機偏好', () => {
+  it('首頁顯示只在本機沒有時採用；課程日期取聯集', async () => {
+    await put('app_settings', { id: 'safety-course-dates', dates: ['2027-01-15'] });
+    const backup = await exportMemories();
+    backup.data.app_settings = [{ id: 'home-visibility', daily: true, safetyCard: false, water: false, finalize: true, junk: 'x' }, { id: 'safety-course-dates', dates: ['2027-02-21', 'bad'] }];
+    await mergeMemoryBackup(backup);
+    expect(await get('app_settings', 'home-visibility')).toEqual({ id: 'home-visibility', daily: true, safetyCard: false, water: false, finalize: true });
+    expect((await get('app_settings', 'safety-course-dates') as { dates: string[] }).dates).toEqual(['2027-01-15', '2027-02-21']);
+    backup.data.app_settings = [{ id: 'home-visibility', daily: false, safetyCard: true, water: true, finalize: true }];
+    await mergeMemoryBackup(backup);
+    expect((await get('app_settings', 'home-visibility') as { water: boolean }).water).toBe(false);
+  });
+});
