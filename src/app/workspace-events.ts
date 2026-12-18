@@ -1,5 +1,4 @@
 import { loadDailyDraftForDate, loadEarlierDailyDrafts } from '../data/daily-repository';
-import { createDailyDraft } from '../domain/daily';
 import { localToday } from '../format/date-format';
 import { createAutoDateRollover } from '../daily/auto-date';
 import { prepareTodayDraft } from '../daily/carry-forward';
@@ -23,14 +22,15 @@ export const automaticDailyDate = createAutoDateRollover({
   currentDate: () => appState.daily.report.date,
   blocked: () => Boolean(activeDailyEditorDialog() || appState.materialEditor || appState.contactEditor || appState.dateSwitching || appState.workspaceSwitching),
   setPending: (pending) => { if (automaticDateNotice.pending !== pending) { automaticDateNotice.pending = pending; notifyReact(); } },
-  switchDate: (date) => switchDailyDate(date, true),
+  switchDate: (date) => switchDailyDate(date),
 });
 export async function startAutomaticDailyDate(): Promise<void> {
   // Sheets portal outside the workspace root, including special-item state owned by React.
   new MutationObserver(() => { if (automaticDateNotice.pending) void automaticDailyDate.resume(); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'role', 'aria-label', 'aria-labelledby'] });
   await automaticDailyDate.check(true);
 }
-export async function switchDailyDate(nextDate: string, automatic = false): Promise<void> {
+// 手動與自動換日共用同一流程：新日期沒有草稿時帶入前一份的工地、工種、工項、職稱與到期聯絡（ADR-024）。
+export async function switchDailyDate(nextDate: string): Promise<void> {
   if (!nextDate || nextDate === appState.daily.report.date || appState.dateSwitching || appState.workspaceSwitching || appState.workspaceLoadError) return;
   appState.dateSwitching = true;
   const epoch = ++appState.activeSyncEpoch;
@@ -42,7 +42,7 @@ export async function switchDailyDate(nextDate: string, automatic = false): Prom
     if (!sameWorkspace()) return;
     automaticDateNotice.carried = false;
     automaticDateNotice.contactsApplied = 0;
-    if (automatic) {
+    {
       const scope = await loadActiveSharedScope();
       if (!sameWorkspace()) return;
       const prepared = await prepareTodayDraft(nextDate, {
@@ -60,10 +60,6 @@ export async function switchDailyDate(nextDate: string, automatic = false): Prom
         automaticDateNotice.contactsApplied = prepared.contactsApplied;
         window.setTimeout(() => { automaticDateNotice.carried = false; notifyReact(); }, 8_000);
       }
-    } else {
-      const draft = await loadDailyDraftForDate(nextDate);
-      if (!sameWorkspace()) return;
-      appState.daily.replaceReport(draft ?? createDailyDraft(null, '', nextDate));
     }
     appState.daily.expandedId = null; appState.dailyBasicsExpanded = false;
     await refreshDailySyncStatus(); await renderApp();
