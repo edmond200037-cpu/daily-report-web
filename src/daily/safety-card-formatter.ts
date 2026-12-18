@@ -1,59 +1,74 @@
-import type { DailyReportV3, SafetyCardGroup, TradeSection } from '../domain/daily';
+import type { DailyReportV3, SafetyCardGroup, SafetyCardRole, TradeSection } from '../domain/daily';
 import { formatDate } from '../format/date-format';
-import { groupOutputTrades } from './daily-output-model';
+import { normalizeName } from '../format/normalization';
+import { groupOutputTrades, tradeGroupKey, type OutputTradeGroup } from './daily-output-model';
 
-type SafetyCardIssue = { tradeId: string; kind: 'missing' | 'invalid'; message: string };
+export type SafetyCardGroupIssue = { groupKey: string; tradeName: string; kind: 'missing' | 'invalid'; message: string };
 
-export function safetyCardIssue(trade: TradeSection): SafetyCardIssue | undefined {
-  const value = trade.safetyCardHolders ?? '';
-  if (!value.trim()) return { tradeId: trade.id, kind: 'missing', message: '未調查' };
-  if (!/^(0|[1-9]\d*)$/.test(value)) return { tradeId: trade.id, kind: 'invalid', message: '職安卡取得人數只能輸入 0 或正整數。' };
-  if (/^\d+$/.test(trade.workerCount) && BigInt(value) > BigInt(trade.workerCount)) return { tradeId: trade.id, kind: 'invalid', message: '職安卡取得人數不可超過施工人數。' };
-  return undefined;
+const positiveInt = (value: string): boolean => /^[1-9]\d*$/.test(value);
+const countValue = (value: string): boolean => /^(0|[1-9]\d*)$/.test(value);
+const rocDate = (value: string): string => { const [year, month, day] = value.split('-').map(Number); return `${year - 1911}.${month}.${day}`; };
+
+/** 找出某施工卡所屬工班的職安卡資料。 */
+export function findSafetyCardGroup(report: DailyReportV3, trade: TradeSection): SafetyCardGroup | undefined {
+  const key = tradeGroupKey(trade);
+  return (report.safetyCards ?? []).find((group) => (group.tradeTypeId ? `id:${group.tradeTypeId}` : `legacy-name:${normalizeName(group.tradeNameSnapshot)}`) === key);
 }
 
-export function effectiveSafetyCardWorkIds(trade: TradeSection): string[] {
-  const works = [...trade.workItems].sort((a, b) => a.sortOrder - b.sortOrder);
-  const selected = works.filter((work) => work.safetyCard === true);
-  return (selected.length ? selected : works.filter((work) => work.taskTextSnapshot.trim()).slice(0, 1)).map((work) => work.id);
+const countedSections = (group: OutputTradeGroup): TradeSection[] => group.sections.filter((trade) => !trade.noWorkerCount);
+
+/** 工班人數合計（排除不計人數的卡；只算人數為正整數者）。 */
+export function safetyCardTradeTotal(report: DailyReportV3, groupKey: string): number {
+  const group = groupOutputTrades(report, false).find((item) => item.key === groupKey);
+  return group ? countedSections(group).reduce((sum, trade) => sum + (positiveInt(trade.workerCount) ? Number(trade.workerCount) : 0), 0) : 0;
 }
 
-export function safetyCardIssues(report: DailyReportV3): Array<{ tradeId: string; kind: 'missing' | 'invalid'; message: string }> {
-  return groupOutputTrades(report).flatMap((group) => group.sections.flatMap((trade) => {
-    const issue = safetyCardIssue(trade);
-    return issue ? [issue] : [];
-  }));
+function groupIssue(report: DailyReportV3, group: OutputTradeGroup): { kind: 'missing' | 'invalid'; message: string } | undefined {
+  const card = findSafetyCardGroup(report, group.sections[0]);
+  if (!card || !card.safetyRoles.length) return { kind: 'missing', message: '未調查' };
+  let sum = 0;
+  for (const role of card.safetyRoles) {
+    const registered = role.registrations.reduce((total, item) => total + (countValue(item.count) ? Number(item.count) : 0), 0);
+    if (!role.title.trim() || !positiveInt(role.workerCount) || !countValue(role.obtained) || role.registrations.some((item) => !countValue(item.count) || !item.date.trim())) return { kind: 'invalid', message: '職安卡資料不完整' };
+    if (Number(role.obtained) + registered > Number(role.workerCount)) return { kind: 'invalid', message: '職安卡人數超過職稱人數' };
+    sum += Number(role.workerCount);
+  }
+  const total = safetyCardTradeTotal(report, group.key);
+  return sum === total ? undefined : { kind: 'invalid', message: `人數不符：職稱合計 ${sum} 工，工班 ${total} 工` };
+}
+
+/** 依日報工班順序列出各工班職安卡問題（不計人數的工班不列入）。groupKey = tradeGroupKey。 */
+export function safetyCardGroupIssues(report: DailyReportV3): SafetyCardGroupIssue[] {
+  return groupOutputTrades(report).filter((group) => countedSections(group).length).flatMap((group) => {
+    const issue = groupIssue(report, group);
+    return issue ? [{ groupKey: group.key, tradeName: group.title, ...issue }] : [];
+  });
+}
+
+function roleStatus(role: SafetyCardRole): string {
+  const total = Number(role.workerCount);
+  const obtained = Number(role.obtained);
+  const byDate = new Map<string, number>();
+  for (const item of role.registrations) byDate.set(item.date, (byDate.get(item.date) ?? 0) + Number(item.count));
+  const dates = [...byDate].filter(([, count]) => count > 0).sort(([a], [b]) => a.localeCompare(b));
+  const registered = dates.reduce((sum, [, count]) => sum + count, 0);
+  const pending = total - obtained - registered;
+  if (obtained === total) return '皆取得';
+  if (pending === total) return '未取得';
+  if (dates.length === 1 && registered === total) return `皆已報名${rocDate(dates[0][0])}課程`;
+  return [obtained ? `${obtained}工已取得` : '', ...dates.map(([date, count]) => `${count}工已報名${rocDate(date)}課程`), pending ? `${pending}工未取得` : ''].filter(Boolean).join('、');
 }
 
 export function formatSafetyCardReport(report: DailyReportV3): string {
-  const groups = groupOutputTrades(report).flatMap((group) => {
-    const items = group.sections.flatMap((trade) => {
-      if (safetyCardIssue(trade)) return [];
-      const tasks = [...new Set(effectiveSafetyCardWorkIds(trade).map((id) => trade.workItems.find((work) => work.id === id)!.taskTextSnapshot.trim()).filter(Boolean))].join('、');
-      if (!tasks) return [];
-      const holders = BigInt(trade.safetyCardHolders!);
-      const workers = BigInt(trade.workerCount);
-      const result = holders === workers ? `${workers}工已取得` : holders === 0n ? `${workers}工未取得` : `${holders}工已取得、${workers - holders}工未取得`;
-      return [`${tasks}(${trade.workerCount}工-${result})。`];
-    });
-    if (!items.length) return [];
+  const lines = groupOutputTrades(report).filter((group) => countedSections(group).length && !groupIssue(report, group)).map((group) => {
+    const card = findSafetyCardGroup(report, group.sections[0])!;
     const name = group.title.replace(/工程$/, '');
     const title = /(?:工|工班)$/.test(name) ? name : `${name}工班`;
-    return [`${title}:\n${items.join('\n')}`];
+    const roles = card.safetyRoles.slice().sort((a, b) => a.sortOrder - b.sortOrder).map((role) => `${role.title.trim()}(${role.workerCount}工-${roleStatus(role)})`);
+    return `${title}：${roles.join('、')}。`;
   });
-  if (!groups.length) return '';
+  if (!lines.length) return '';
   const date = formatDate(report.date).replace(/^(\d+)\/(\d+)（(.)）$/, (_, month: string, day: string, weekday: string) => `${month.padStart(2, '0')}/${day.padStart(2, '0')}(${weekday})`);
   const site = report.siteNameSnapshot.trim();
-  return `${site ? `${site}:${date}\n` : ''}職安卡:\n\n${groups.join('\n\n')}`;
+  return `${site ? `${site}：${date}\n` : ''}職安卡：\n\n${lines.join('\n\n')}`;
 }
-
-// 第一期合約介面（子代理 A 實作；子代理 D 只呼叫）。見 docs/plans/phase1-safety-card-contract.md §6。
-export type SafetyCardGroupIssue = { groupKey: string; tradeName: string; kind: 'missing' | 'invalid'; message: string };
-/** 依日報工班順序列出各工班職安卡問題（不計人數的工班不列入）。groupKey = tradeGroupKey。 */
-export function safetyCardGroupIssues(_report: DailyReportV3): SafetyCardGroupIssue[] { return []; }
-/** 找出某施工卡所屬工班的職安卡資料。 */
-export function findSafetyCardGroup(report: DailyReportV3, trade: TradeSection): SafetyCardGroup | undefined {
-  return (report.safetyCards ?? []).find((group) => trade.tradeTypeId ? group.tradeTypeId === trade.tradeTypeId : !group.tradeTypeId && group.tradeNameSnapshot.trim() === trade.tradeNameSnapshot.trim());
-}
-/** 工班人數合計（排除不計人數的卡；只算人數為正整數者）。 */
-export function safetyCardTradeTotal(_report: DailyReportV3, _groupKey: string): number { return 0; }

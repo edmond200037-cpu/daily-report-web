@@ -5,7 +5,7 @@ import { groupOutputTrades, type OutputTradeGroup } from './daily-output-model';
 import { normalizeBuilding } from './floor';
 import { formatContactTask } from './entry-workflow';
 
-const work = (item: WorkItem): string => `${normalizeBuilding(item.buildingRaw ?? '') ? `${normalizeBuilding(item.buildingRaw)}棟` : ''}${item.startFloorNormalized || item.startFloorRaw.trim()}${item.endFloorNormalized || item.endFloorRaw.trim() ? `～${item.endFloorNormalized || item.endFloorRaw.trim()}` : ''}${item.locationTextSnapshot.trim()}${item.taskTextSnapshot.trim()}${item.note.trim() ? `；${item.note.trim()}` : ''}`;
+const work = (item: WorkItem): string => `${normalizeBuilding(item.buildingRaw ?? '') ? `${normalizeBuilding(item.buildingRaw)}棟` : ''}${item.startFloorNormalized || item.startFloorRaw.trim()}${item.endFloorNormalized || item.endFloorRaw.trim() ? `～${item.endFloorNormalized || item.endFloorRaw.trim()}` : ''}${item.locationTextSnapshot.trim()}${item.taskTextSnapshot.trim()}${item.note.trim() ? `（${item.note.trim()}）` : ''}`;
 // Sum decimal strings exactly so exported totals never contain floating point tails.
 function sumQuantities(quantities: string[]): string {
   const scale = Math.max(...quantities.map((value) => value.split('.')[1]?.length ?? 0));
@@ -68,14 +68,15 @@ function materialLines(entries: MaterialEntry[]): string[] {
     return `${first.materialTypeSnapshot.trim()}-${first.supplierNameSnapshot.trim()}：${details}${totals.length ? `，合計${totals.join('、')}` : ''}。`;
   });
 }
-const vendorLine = (section: TradeSection): string => { const construction = section.workItems.slice().sort((a, b) => a.sortOrder - b.sortOrder).map(work).filter(Boolean).join('、'); return construction ? `${section.vendorNameSnapshot.trim()}${section.workerCount}工-${construction}。` : ''; };
+const vendorLine = (section: TradeSection): string => { const construction = section.workItems.slice().sort((a, b) => a.sortOrder - b.sortOrder).map(work).filter(Boolean).join('、'); return construction ? `${section.vendorNameSnapshot.trim()}${section.noWorkerCount ? '' : `${section.workerCount}工`}-${construction}。` : ''; };
 const trade = (group: OutputTradeGroup): string => { const construction = group.sections.map(vendorLine).filter(Boolean); const materials = materialLines(group.materials); if (!construction.length) return ''; if (!materials.length) return construction.length === 1 ? `${group.title}：${construction[0]}` : `${group.title}：\n${construction.join('\n')}`; return `${group.title}：\n${[`1.${construction.join('\n  ')}`, ...materials.map((item, index) => `${index + 2}.${item}`)].join('\n')}`; };
 const contact = (item: DailyReportV3['contacts'][number], date: string): string => { const tasks = item.items.slice().sort((a, b) => a.sortOrder - b.sortOrder).map((task) => formatContactTask(task.content, date)).filter(Boolean); return item.tradeNameSnapshot.trim() && item.vendorNameSnapshot.trim() && tasks.length ? `${item.tradeNameSnapshot.trim()}-${item.vendorNameSnapshot.trim()}${tasks.join('；')}。` : ''; };
 
 export function formatDailyReport(report: DailyReportV3): string {
   const entries = report.standaloneMaterialEntries ?? [];
   const trades = groupOutputTrades(report).map(trade).filter(Boolean);
-  const materials = materialLines(entries.filter((entry) => entry.entryType !== 'independent').slice().sort((a, b) => a.sortOrder - b.sortOrder));
+  const materialRows = materialLines(entries.filter((entry) => entry.entryType !== 'independent').slice().sort((a, b) => a.sortOrder - b.sortOrder));
+  const materials = materialRows.length ? [`今日進料：\n${materialRows.join('\n')}`] : [];
   const contacts = report.contacts.slice().sort((a, b) => a.sortOrder - b.sortOrder).map((item) => contact(item, report.date)).filter(Boolean).map((line, index) => `${index + 1}.${line}`);
   const special = report.specialItems.slice().sort((a, b) => a.sortOrder - b.sortOrder).map((item) => item.content.trim()).filter(Boolean);
   const content = [...trades, ...materials, contacts.length ? `-----------\n聯絡事項：\n${contacts.join('\n')}` : '', special.length ? `-----------\n特殊事項：\n${special.join('\n')}` : ''].filter(Boolean);

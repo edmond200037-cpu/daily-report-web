@@ -13,7 +13,7 @@ describe('日報輸出模板 v2', () => {
   it('單一廠商無進料時採緊湊單行，位置與備註直接組合', () => {
     const draft = report();
     draft.tradeSections[0].workItems = [work('第五層支撐施作', { buildingRaw: 'A', startFloorRaw: 'B2F', startFloorNormalized: 'B2F', endFloorRaw: 'B1F', endFloorNormalized: 'B1F', locationTextSnapshot: 'A區', note: '夜間施工' })];
-    expect(formatDailyReport(draft)).toContain('安全支撐工程：安暉2工-A棟B2F～B1FA區第五層支撐施作；夜間施工。');
+    expect(formatDailyReport(draft)).toContain('安全支撐工程：安暉2工-A棟B2F～B1FA區第五層支撐施作（夜間施工）。');
   });
 
   it('相同工種多廠商合併成一個標題，同類供應商進料依施工卡順序合併', () => {

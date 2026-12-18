@@ -29,7 +29,7 @@ describe('工項棟號', () => {
     const report = draft(); const work = report.tradeSections[0].workItems[0];
     expect(formatDailyReport(report)).toContain('A棟北側綁鋼筋');
     Object.assign(work, { startFloorRaw: '3FL', endFloorRaw: '5FL', note: '夜間' });
-    expect(formatDailyReport(report)).toContain('A棟3FL～5FL北側綁鋼筋；夜間');
+    expect(formatDailyReport(report)).toContain('A棟3FL～5FL北側綁鋼筋（夜間）');
     expect(previewTradeEntry(report, report.tradeSections[0].id)).toContain('A棟3FL～5FL北側綁鋼筋');
   });
   it('舊草稿載入補空字串，儲存去除尾端棟字', async () => {

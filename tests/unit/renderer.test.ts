@@ -28,7 +28,7 @@ describe('日期與日報輸出', () => {
   it('未連接的普通進料輸出成主要區塊', () => {
     const draft = createDailyDraft();
     draft.standaloneMaterialEntries.push({ ...concrete, quantity: '2.5', specification: '350kgf/cm2' });
-    expect(formatDailyReport(draft)).toBe('混凝土-天誠：一般混凝土2.5方，350kgf/cm2。');
+    expect(formatDailyReport(draft)).toBe('今日進料：\n混凝土-天誠：一般混凝土2.5方，350kgf/cm2。');
   });
 });
 describe('名稱與模板', () => {
