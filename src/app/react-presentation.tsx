@@ -7,7 +7,7 @@ import zhTW from '@astryxdesign/core/locales/zh-TW.json';
 import { astryxOverrides } from './astryx-locale';
 import { Theme } from '@astryxdesign/core/theme';
 import { AppShell } from '@astryxdesign/core/AppShell';
-import { TabList, Tab } from '@astryxdesign/core/TabList';
+import { HStack } from '@astryxdesign/core/HStack';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -18,17 +18,18 @@ import type { FinalizedDailyReport } from '../domain/daily';
 import { themes, defaultThemeSlug } from '../astryx-themes';
 
 // Frame follows shell-top-nav: navigation above one centered content region.
-export function WorkspaceFrame({ selected, children, footer, addBar }: { selected: string; children: ReactNode; footer?: ReactNode; addBar?: ReactNode }) {
+export function WorkspaceFrame({ selected, title, children, footer, addBar }: { selected: string; title?: string; children: ReactNode; footer?: ReactNode; addBar?: ReactNode }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   useFooterSafety(contentRef, footerRef, Boolean(footer));
   return <InternationalizationProvider locale="zh-TW" messages={{ 'zh-TW': zhTW }} overrides={astryxOverrides}><Theme theme={selected === 'water-level' ? waterTheme : themes[defaultThemeSlug]}>
     <AppShell height="auto" variant="surface" topNav={<VStack gap={0}>
-      <TabList value={selected} onChange={(value) => { location.hash = value; }} layout="fill" size="lg" role="navigation" hasDivider>
-        <Tab value="daily" label="施工日報" href="#daily" />
-        <Tab value="water-level" label="水位變化" href="#water-level" />
-        <Tab value="settings" label="設定" href="#settings" />
-      </TabList>
+      <HStack as="nav" aria-label="頁面導覽" padding={2} gap={2} align="center" justify="between">
+        {selected === 'today' ? <>
+          <Button href="#daily" variant="ghost" size="lg" label={title || '今日'} />
+          <Button href="#settings" variant="ghost" size="lg" isIconOnly label="設定" icon={<Text aria-hidden>⚙</Text>} />
+        </> : <Button href="#today" variant="ghost" size="lg" label="← 今日" />}
+      </HStack>
       {addBar}
     </VStack>}>
       <Layout height="auto" contentWidth="60rem" content={<LayoutContent ref={contentRef}>{children}</LayoutContent>}
@@ -40,8 +41,7 @@ export function WorkspaceFrame({ selected, children, footer, addBar }: { selecte
 export function ReportHistoryList({ reports }: { reports: FinalizedDailyReport[] }) {
   return <VStack padding={4} gap={4}>
     <Heading level={1}>近 7 天日報</Heading>
-    <Button label="返回日報" href="#daily" size="lg" />
-    <List hasDividers>{reports.map((report) => <ListItem key={report.id}
+        <List hasDividers>{reports.map((report) => <ListItem key={report.id}
       label={`${report.siteNameSnapshot}｜${report.date}`} description={<VStack gap={3}>
         <Text>定稿：{new Date(report.finalizedAt).toLocaleString('zh-TW')}</Text>
         <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{report.outputText}</pre>

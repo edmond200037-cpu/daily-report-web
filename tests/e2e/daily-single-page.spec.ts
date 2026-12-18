@@ -412,7 +412,7 @@ test('點按工項握把切換詳細欄位，左滑刪除可復原', async ({ pa
   const toastBox = await toast.evaluate((el) => { let e = el; while (e.parentElement && e.parentElement.getAttribute('role') !== 'region') e = e.parentElement!; return e.getBoundingClientRect().toJSON() as DOMRect; });
   expect(intersects(toastBox, await rect(finish))).toBe(false);
   const nav = page.getByRole('navigation').locator('button, a, [role=tab]');
-  expect(await nav.count()).toBe(3);
+  expect(await nav.count()).toBe(1);
   for (const tab of await nav.all()) expect(intersects(toastBox, await rect(tab))).toBe(false);
   await closeSheet(page);
   await expect(finish).toHaveCount(0);

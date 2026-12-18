@@ -44,7 +44,7 @@ async function loadWaterRoute() {
 
 let accountLoad: Promise<void> | undefined;
 export function parseRoute(hash: string): AppRoute {
-  const normalized = hash || '#daily';
+  const normalized = hash || '#today';
   if (normalized === '#settings') return { module: 'settings', page: 'home' };
   if (normalized.startsWith('#settings/daily/')) return { module: 'daily', page: 'settings' };
   if (normalized === '#settings/water') return { module: 'water-level', page: 'settings' };
@@ -60,7 +60,7 @@ export function parseRoute(hash: string): AppRoute {
   if (normalized === '#today') return { module: 'today', page: 'main' };
   if (normalized === '#water-level') return { module: 'water-level', page: 'main' };
   if (normalized === '#water-level/settings') return { module: 'water-level', page: 'settings' };
-  return { module: 'daily', page: 'main' };
+  return { module: 'today', page: 'main' };
 }
 
 export async function renderApp(): Promise<void> {
@@ -188,7 +188,7 @@ window.addEventListener('hashchange', async () => {
   if (appState.materialEditor) {
     const discarded = await discardMaterialEditor();
     if (!current()) return;
-    if (!discarded) { history.replaceState(null, '', '#daily'); return; }
+    if (!discarded) { history.replaceState(null, '', '#today'); return; }
   }
   appState.activeContactSearch = null; appState.activeWorkAuxEditor = null; appState.workAuxMenuId = null;
   if (route.module === 'water-level') await appState.daily.flush().catch(() => undefined);
@@ -215,7 +215,7 @@ async function bootstrap(): Promise<void> {
   bindBackgroundSync();
   await startAutomaticDailyDate();
   if (appState.workspaceLoadError) return;
-  if (!location.hash) history.replaceState(null, '', '#daily');
+  if (!location.hash) history.replaceState(null, '', '#today');
   await renderApp();
   if (appState.workspaceLoadError) return;
   if (appState.pwaUpdateState === 'success') {
