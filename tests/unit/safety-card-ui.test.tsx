@@ -119,7 +119,11 @@ describe('職安卡預覽與複製', () => {
   });
 });
 
-const renderPage = () => renderToStaticMarkup(<SafetyCardPage />);
+// 外層只列工班；編輯 Sheet 內容在有目標（點列或預覽「填寫」）時才出現。
+const renderPage = (open = true) => {
+  appState.safetyCardTarget = open ? tradeGroupKey(appState.daily.report.tradeSections[0]) : null;
+  return renderToStaticMarkup(<SafetyCardPage />);
+};
 
 describe('職安卡整頁', () => {
   it('第一次進入建立 group（id＝工種 id），職稱預設一列、人數預設工班合計；再次進入不重複建立', () => {
@@ -148,7 +152,24 @@ describe('職安卡整頁', () => {
     const html = renderPage();
     expect(html).toContain('模板工程'); expect(html).not.toContain('機具工程');
   });
-  it('依日報順序攤開工班，標題顯示合計與問題，並含預覽與複製按鈕', () => {
+  it('外層只列工班：名稱、狀態、合計與職稱摘要；沒開 Sheet 時不出現編輯欄位', () => {
+    const trade = setup();
+    prepareSafetyCardGroups();
+    const group = appState.daily.report.safetyCards![0];
+    appState.daily.updateSafetyRole(group.id, group.safetyRoles[0].id, { title: '組模', workerCount: '4' });
+    fake.issues = [];
+    const html = renderPage(false);
+    expect(html).toContain(`data-safety-group-row="${tradeGroupKey(trade)}"`);
+    expect(html).toContain('已填 · 合計 3 工 · 組模 4 工'); expect(html).toContain('1 個工班');
+    expect(html).toContain('檢查與預覽');
+    expect(html).not.toContain('新增職稱'); expect(html).not.toContain('已取得');
+  });
+  it('預覽「填寫」帶來的目標直接打開該工班的編輯 Sheet', () => {
+    setup();
+    prepareSafetyCardGroups();
+    expect(renderPage()).toContain('新增職稱');
+  });
+  it('依日報順序列出工班，Sheet 內顯示合計與問題，預覽含複製按鈕', () => {
     const trade = setup();
     prepareSafetyCardGroups();
     fake.issues = [{ groupKey: tradeGroupKey(trade), tradeName: '模板工程', kind: 'invalid', message: '職安卡資料不完整' }];

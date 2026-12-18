@@ -120,6 +120,7 @@ describe('職安卡整頁（檢視者）', () => {
       appState.accountActiveSiteId = null; appState.accountActiveSiteRole = null;
       prepareSafetyCardGroups();
       appState.accountActiveSiteId = 'site'; appState.accountActiveSiteRole = 'viewer';
+      appState.safetyCardTarget = 'id:trade-1'; // 檢視者可點開看（沒有「填寫」入口，直接給目標）
     });
     expect(html).toContain('模板'); expect(html).toContain('複製職安卡');
     for (const label of ['新增職稱', '新增報名', '刪除職稱']) expect(html).toMatch(new RegExp(`aria-disabled="true"[^>]*>(?:(?!</button>).)*${label}`));
