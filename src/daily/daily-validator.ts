@@ -12,7 +12,7 @@ export function validateTrade(trade: TradeSection, linkedMaterials: MaterialEntr
   const issues: DailyIssue[] = [];
   if (!trade.tradeNameSnapshot.trim()) issues.push({ field: 'trade', message: '請填寫工種。' });
   if (!trade.vendorNameSnapshot.trim()) issues.push({ field: 'vendor', message: '請選擇廠商。' });
-  if (!trade.workerCount) issues.push({ field: 'workerCount', message: '請輸入施工人數。' });
+  if (trade.noWorkerCount) { /* 不計人數：不驗證人數 */ } else if (!trade.workerCount) issues.push({ field: 'workerCount', message: '請輸入施工人數。' });
   else if (!validateWorkerCount(trade.workerCount)) issues.push({ field: 'workerCount', message: '施工人數只能輸入大於 0 的整數。' });
   if (!trade.workItems.some((item) => item.taskTextSnapshot.trim())) issues.push({ field: 'workItems', message: '請至少新增一筆工項。' });
   const keys = new Set<string>();

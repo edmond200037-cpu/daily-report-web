@@ -73,7 +73,7 @@ describe('單筆日報輸出預覽', () => {
     const { report, material } = fixture();
     for (const entryType of ['normal', undefined] as const) {
       expect(previewMaterialEntry(report, { ...material, entryType }))
-        .toBe('鋼筋-乙供應商：#4鋼筋2噸。');
+        .toBe('今日進料：\n鋼筋-乙供應商：#4鋼筋2噸。');
     }
   });
 
