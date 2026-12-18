@@ -45,7 +45,7 @@ vi.mock('../../src/daily/safety-card-formatter', async (importOriginal) => ({
   safetyCardGroupIssues: () => groupIssues.current, safetyCardTradeTotal: () => groupTotal.current,
 }));
 vi.mock('../../src/daily/views/daily-events', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../src/daily/views/daily-events')>(), openSafetyCardPanel: openPanel,
+  ...await importOriginal<typeof import('../../src/daily/views/daily-events')>(), openSafetyCardPage: openPanel,
 }));
 
 afterEach(() => { restoreWorkDrafts([]); vi.clearAllMocks(); switchProps.clear(); buttonProps.clear(); groupIssues.current = []; groupTotal.current = 0; });

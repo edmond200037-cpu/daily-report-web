@@ -4,10 +4,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { dailyMarkup } from './helpers/react-daily';
 import { appState } from '../../src/app/state';
 import { DailyReview } from '../../src/app/react-daily';
-import { SafetyCardSheet, unobtained } from '../../src/app/react-safety-card-sheet';
+import { RoleRow, unobtained } from '../../src/app/react-safety-card-sheet';
+import { SafetyCardPage, prepareSafetyCardGroups } from '../../src/app/react-safety-card-page';
 import { createTrade, createWorkItem } from '../../src/domain/daily';
 import { tradeGroupKey } from '../../src/daily/daily-output-model';
-import { closeSafetyCardPanel, copySafetyCard, openSafetyCardPanel } from '../../src/daily/views/daily-events';
+import { copySafetyCard, openSafetyCardPage } from '../../src/daily/views/daily-events';
 import { finalizeDailyReport } from '../../src/data/daily-repository';
 import { commitInputMemories } from '../../src/daily/views/daily-entry';
 import { buildFieldMutations } from '../../src/sync/field-mutations';
@@ -61,12 +62,14 @@ beforeEach(() => {
   vi.stubGlobal('window', { setTimeout: vi.fn(), clearTimeout: vi.fn(), dispatchEvent: vi.fn() });
   vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
   appState.accountActiveSiteId = null; appState.accountActiveSiteRole = null;
-  appState.safetyCardPanel = null; appState.safetyCardReopenPreview = false;
+  appState.safetyCardTarget = null;
+  vi.stubGlobal('location', { hash: '#daily' });
+  vi.stubGlobal('CSS', { escape: (value: string) => value });
 });
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('職安卡預覽與複製', () => {
-  it('預覽依工班列出問題，填寫按鈕開啟該工班面板並於關閉後回到預覽', () => {
+  it('預覽依工班列出問題，填寫按鈕導向職安卡整頁並指定該工班', () => {
     const trade = setup();
     const before = structuredClone(appState.daily.report);
     const html = renderReview();
@@ -74,17 +77,9 @@ describe('職安卡預覽與複製', () => {
     expect(controls.buttons.get('填寫')).toMatchObject({ 'data-daily-action': 'fix-safety-card', 'data-group-key': tradeGroupKey(trade), size: 'lg' });
     expect(appState.daily.report).toEqual(before);
     controls.buttons.get('填寫').onClick();
-    expect(appState.safetyCardPanel).toEqual({ groupKey: tradeGroupKey(trade), returnToPreview: true });
-    expect(appState.daily.report.safetyCards).toHaveLength(1);
-    closeSafetyCardPanel();
-    expect(appState.safetyCardPanel).toBeNull();
-    expect(appState.safetyCardReopenPreview).toBe(true);
-  });
-  it('從主畫面開啟的面板關閉後不要求回到預覽', () => {
-    const trade = setup();
-    openSafetyCardPanel(tradeGroupKey(trade));
-    closeSafetyCardPanel();
-    expect(appState.safetyCardReopenPreview).toBe(false);
+    expect(location.hash).toBe('#daily/safety-card');
+    expect(appState.safetyCardTarget).toBe(tradeGroupKey(trade));
+    expect(appState.daily.report).toEqual(before);
   });
   it('任何工班有問題都不可複製職安卡（按鈕與動作層）；無問題才可複製且不改草稿', async () => {
     setup();
@@ -108,61 +103,85 @@ describe('職安卡預覽與複製', () => {
     renderReview(); expect(copy().isDisabled).toBe(false);
     fake.issues = [{ groupKey: 'x', tradeName: '模板工程', kind: 'missing', message: '未調查' }];
     expect(renderReview()).toContain('未調查'); expect(renderReview()).not.toContain('data-daily-action="fix-safety-card"');
-    expect(openSafetyCardPanel('x')).toBe(false);
+    expect(openSafetyCardPage('x')).toBe(false); expect(location.hash).toBe('#daily');
     appState.accountActiveSiteId = null; appState.accountActiveSiteRole = null;
     appState.workspaceSwitching = true;
     renderReview(); expect(copy().isDisabled).toBe(true);
   });
-  it('預覽與面板開關不產生 mutation、不保存', () => {
+  it('預覽與導向不產生 mutation、不保存', () => {
     const trade = setup();
     const before = structuredClone(appState.daily.report);
     const flush = vi.spyOn(appState.daily, 'flush');
     renderReview();
-    appState.safetyCardPanel = { groupKey: tradeGroupKey(trade), returnToPreview: false };
-    renderToStaticMarkup(<SafetyCardSheet />);
-    appState.safetyCardPanel = null;
+    openSafetyCardPage(tradeGroupKey(trade));
     expect(buildFieldMutations('daily', before as never, appState.daily.report as never)).toEqual([]);
     expect(flush).not.toHaveBeenCalled();
   });
 });
 
-describe('工班職安卡面板', () => {
-  it('第一次開啟建立 group（id＝工種 id）並補一列空白職稱；再次開啟不重複建立', () => {
-    const trade = setup();
-    expect(openSafetyCardPanel(tradeGroupKey(trade))).toBe(true);
+const renderPage = () => renderToStaticMarkup(<SafetyCardPage />);
+
+describe('職安卡整頁', () => {
+  it('第一次進入建立 group（id＝工種 id），職稱預設一列、人數預設工班合計；再次進入不重複建立', () => {
+    setup();
+    prepareSafetyCardGroups();
     const [group] = appState.daily.report.safetyCards!;
     expect(group).toMatchObject({ id: 'trade-1', tradeTypeId: 'trade-1', tradeNameSnapshot: '模板工程' });
     expect(group.safetyRoles).toHaveLength(1);
-    expect(group.safetyRoles[0]).toMatchObject({ title: '', workerCount: '', obtained: '', registrations: [] });
-    closeSafetyCardPanel(); openSafetyCardPanel(tradeGroupKey(trade));
+    expect(group.safetyRoles[0]).toMatchObject({ title: '', workerCount: '3', obtained: '', registrations: [] });
+    prepareSafetyCardGroups();
     expect(appState.daily.report.safetyCards).toHaveLength(1); expect(group.safetyRoles).toHaveLength(1);
   });
   it('無工種 id 的工班 group 使用 UUID', () => {
-    dailyMarkup((daily) => { daily.report.tradeSections = [createTrade('舊工種', '', 0)]; });
-    const trade = appState.daily.report.tradeSections[0];
-    openSafetyCardPanel(tradeGroupKey(trade));
+    dailyMarkup((daily) => { const trade = createTrade('舊工種', '', 0); trade.workerCount = '1'; daily.report.tradeSections = [trade]; });
+    prepareSafetyCardGroups();
     expect(appState.daily.report.safetyCards![0].id).toMatch(/^[0-9a-f-]{36}$/);
   });
-  it('面板顯示工班名與合計、職稱／人數／已取得、未取得自動計算、問題與原填提示', () => {
-    const trade = setup();
-    trade.safetyCardHolders = '2';
-    openSafetyCardPanel(tradeGroupKey(trade));
-    const daily = appState.daily; const group = daily.report.safetyCards![0]; const role = group.safetyRoles[0];
-    daily.updateSafetyRole(group.id, role.id, { title: '板模工', workerCount: '5', obtained: '2' });
-    const registration = daily.addSafetyRegistration(group.id, role.id, '2027-01-15')!;
-    daily.updateSafetyRegistration(group.id, role.id, registration.id, { count: '1' });
-    expect(unobtained(role)).toBe(2);
-    fake.issues = [{ groupKey: tradeGroupKey(trade), tradeName: '模板工程', kind: 'invalid', message: '人數不符：職稱合計 5 工，工班 3 工' }];
-    const html = renderToStaticMarkup(<SafetyCardSheet />);
-    expect(html).toContain('模板工程'); expect(html).toContain('合計 3 工');
-    expect(html).toContain('未取得 2 工'); expect(html).toContain('原填：2 人取得');
-    expect(html).toContain('人數不符：職稱合計 5 工，工班 3 工');
-    for (const label of ['職稱', '人數', '已取得人數', '課程日期', '報名人數', '新增報名', '新增職稱', '刪除職稱', '完成']) expect(html).toContain(label);
-    expect(controls.inputs.get('已取得人數')).toMatchObject({ size: 'lg', inputMode: 'numeric', value: '2' });
+  it('不計人數的工班不列出、不建立 group', () => {
+    dailyMarkup((daily) => {
+      const normal = createTrade('模板工程', '甲', 0, 'trade-1'); normal.workerCount = '3';
+      const machine = createTrade('機具工程', '乙', 1, 'trade-2'); machine.noWorkerCount = true;
+      daily.report.tradeSections = [normal, machine];
+    });
+    prepareSafetyCardGroups();
+    expect(appState.daily.report.safetyCards!.map((group) => group.id)).toEqual(['trade-1']);
+    const html = renderPage();
+    expect(html).toContain('模板工程'); expect(html).not.toContain('機具工程');
   });
-  it('面板內新增／修改／刪除職稱與報名列，刪除可復原，id 皆為 UUID', () => {
+  it('依日報順序攤開工班，標題顯示合計與問題，並含預覽與複製按鈕', () => {
     const trade = setup();
-    openSafetyCardPanel(tradeGroupKey(trade));
+    prepareSafetyCardGroups();
+    fake.issues = [{ groupKey: tradeGroupKey(trade), tradeName: '模板工程', kind: 'invalid', message: '職安卡資料不完整' }];
+    const html = renderPage();
+    expect(html).toContain('模板工程'); expect(html).toContain('合計 3 工'); expect(html).toContain('職安卡資料不完整');
+    expect(html).toContain('職安卡文字');
+    expect(html).toContain(`data-safety-group="${tradeGroupKey(trade)}"`);
+    for (const label of ['職稱', '人數', '已取得', '新增報名', '新增職稱', '刪除職稱']) expect(html).toContain(label);
+    expect(copy()).toMatchObject({ size: 'lg', isDisabled: true });
+    fake.issues = [];
+    expect(renderPage()).toContain('已填'); expect(copy().isDisabled).toBe(false);
+  });
+  it('職稱可直接點建議；人數與已取得在同一列；已取得留空視為 0', async () => {
+    setup();
+    prepareSafetyCardGroups();
+    const group = appState.daily.report.safetyCards![0]; const role = group.safetyRoles[0];
+    const html = renderToStaticMarkup(<RoleRow group={group} role={role} titles={['板模工']} dates={[]} />);
+    expect(html).toContain('data-safety-title-suggestions');
+    controls.buttons.get('板模工').onClick();
+    expect(role.title).toBe('板模工');
+    expect(controls.inputs.get('已取得')).toMatchObject({ size: 'lg', inputMode: 'numeric', value: '' });
+    expect(unobtained(role)).toBe(3);
+  });
+  it('新增報名時人數預設為未取得工數', () => {
+    setup(); prepareSafetyCardGroups();
+    const group = appState.daily.report.safetyCards![0]; const role = group.safetyRoles[0];
+    appState.daily.updateSafetyRole(group.id, role.id, { obtained: '1' });
+    renderPage();
+    controls.buttons.get('新增報名').onClick();
+    expect(role.registrations).toHaveLength(1); expect(role.registrations[0].count).toBe('2');
+  });
+  it('新增／修改／刪除職稱與報名列，刪除可復原，id 皆為 UUID', () => {
+    setup(); prepareSafetyCardGroups();
     const daily = appState.daily; const group = daily.report.safetyCards![0];
     const added = daily.addSafetyRole(group.id)!;
     expect(added.id).toMatch(/^[0-9a-f-]{36}$/); expect(group.safetyRoles.map((role) => role.sortOrder)).toEqual([0, 1]);
@@ -173,25 +192,39 @@ describe('工班職安卡面板', () => {
     daily.updateSafetyRegistration(group.id, added.id, registration.id, { date: '2027-01-15', count: '1' });
     expect(unobtained(added)).toBe(1);
     expect(daily.removeSafetyRegistration(group.id, added.id, registration.id)).toBe(true);
-    expect(added.registrations).toEqual([]);
     const restore = daily.removeSafetyRoleForUndo(group.id, added.id)!;
     expect(group.safetyRoles).toHaveLength(1);
     restore(); restore();
     expect(group.safetyRoles.map((role) => role.title)).toEqual(['', '鋼筋工']);
   });
-  it('鎖定或唯讀時面板欄位停用，且不寫入', () => {
-    const trade = setup();
-    openSafetyCardPanel(tradeGroupKey(trade));
+  it('鎖定時欄位停用且不寫入、不建立 group', () => {
+    setup();
+    appState.dateSwitching = true;
+    prepareSafetyCardGroups();
+    expect(appState.daily.report.safetyCards ?? []).toHaveLength(0);
+    appState.dateSwitching = false;
+    prepareSafetyCardGroups();
     const role = appState.daily.report.safetyCards![0].safetyRoles[0];
     appState.dateSwitching = true;
-    renderToStaticMarkup(<SafetyCardSheet />);
+    renderPage();
     expect(controls.inputs.get('人數').isDisabled).toBe(true);
     controls.inputs.get('人數').onChange('9');
-    expect(role.workerCount).toBe('');
+    expect(role.workerCount).toBe('3');
     appState.dateSwitching = false;
   });
-  it('面板關閉時不渲染內容', () => {
+  it('檢視者看得到內容與複製，但不建立 group、欄位全停用', () => {
     setup();
-    expect(renderToStaticMarkup(<SafetyCardSheet />)).not.toContain('新增職稱');
+    appState.accountActiveSiteId = 'viewer-site'; appState.accountActiveSiteRole = 'viewer';
+    prepareSafetyCardGroups();
+    expect(appState.daily.report.safetyCards ?? []).toHaveLength(0);
+    expect(renderPage()).not.toContain('新增職稱');
+    appState.accountActiveSiteId = null; appState.accountActiveSiteRole = null;
+    prepareSafetyCardGroups();
+    appState.accountActiveSiteId = 'viewer-site'; appState.accountActiveSiteRole = 'viewer';
+    fake.issues = [];
+    const html = renderPage();
+    expect(html).toContain('模板工程'); expect(copy().isDisabled).toBe(false);
+    expect(controls.inputs.get('人數').isDisabled).toBe(true);
+    expect(controls.buttons.get('新增職稱').isDisabled).toBe(true);
   });
 });

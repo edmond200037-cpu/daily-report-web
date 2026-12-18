@@ -42,21 +42,12 @@ export async function focusTrade(id: string): Promise<HTMLElement | null> {
   return app.querySelector<HTMLElement>(selector);
 }
 
-/** 開啟工班職安卡面板；第一次開啟時建立 group 並補一列空白職稱。 */
-export function openSafetyCardPanel(groupKey: string, returnToPreview = false): boolean {
+/** 導向職安卡整頁並捲動到該工班；目標只放 UI 狀態，不存檔。 */
+export function openSafetyCardPage(groupKey: string): boolean {
   if (cannotEdit()) return false;
-  const group = appState.daily.ensureSafetyCardGroup(groupKey);
-  if (!group) return false;
-  if (!group.safetyRoles.length) appState.daily.addSafetyRole(group.id);
-  appState.safetyCardPanel = { groupKey, returnToPreview };
-  notifyReact();
+  appState.safetyCardTarget = groupKey;
+  if (location.hash === '#daily/safety-card') notifyReact(); else location.hash = '#daily/safety-card';
   return true;
-}
-
-export function closeSafetyCardPanel(): void {
-  if (appState.safetyCardPanel?.returnToPreview) appState.safetyCardReopenPreview = true;
-  appState.safetyCardPanel = null;
-  notifyReact();
 }
 
 export async function finishTrade(id: string): Promise<void> {
