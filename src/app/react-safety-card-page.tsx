@@ -45,7 +45,7 @@ function GroupSection({ groupKey, title, dates }: { groupKey: string; title: str
     return () => { live = false; };
   }, [tradeTypeId]);
   const issue = safetyCardGroupIssues(report).find((row) => row.groupKey === groupKey);
-  const status = issue ? issue.message : group?.safetyRoles.length ? '已填' : '未調查';
+  const status = issue ? issue.message : group?.safetyRoles.some((role) => role.title.trim()) ? '已填' : '未調查';
   return <VStack gap={3} as="section" aria-label={title} data-safety-group={groupKey} tabIndex={-1}>
     <HStack gap={2} vAlign="center" hAlign="between">
       <Heading level={3}>{title}　合計 {safetyCardTradeTotal(report, groupKey)} 工</Heading>

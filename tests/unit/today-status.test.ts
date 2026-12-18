@@ -27,6 +27,11 @@ describe('今日待辦狀態', () => {
     expect(row(input, 'safety')).toMatchObject({ status: '今日無需填寫', done: true, href: '#daily/safety-card' });
     input.report.tradeSections = [trade('水電', 'complete', { noWorkerCount: true })];
     expect(row(input, 'safety').status).toBe('今日無需填寫');
+    input.report.tradeSections = [trade('模板', 'draft')];
+    expect(row(input, 'safety')).toMatchObject({ status: '模板未調查', done: false });
+    input.report.safetyCards = [{ tradeTypeId: null, tradeNameSnapshot: '模板', safetyRoles: [{ title: '', workerCount: '', obtained: '', registrations: [], sortOrder: 0 }] } as never];
+    expect(row(input, 'safety').status).toBe('模板未調查');
+    input.report.safetyCards = [];
     input.report.tradeSections = [trade('水電', 'complete'), trade('雜工', 'complete')];
     expect(row(input, 'safety')).toMatchObject({ done: false });
     expect(row(input, 'safety').status).toMatch(/未調查$/);

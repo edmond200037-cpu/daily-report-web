@@ -159,7 +159,8 @@ describe('職安卡整頁', () => {
     for (const label of ['職稱', '人數', '已取得', '新增報名', '新增職稱', '刪除職稱']) expect(html).toContain(label);
     expect(copy()).toMatchObject({ size: 'lg', isDisabled: true });
     fake.issues = [];
-    expect(renderPage()).toContain('已填'); expect(copy().isDisabled).toBe(false);
+    // 自動放的空職稱列不算已填。
+    expect(renderPage()).toContain('未調查'); expect(copy().isDisabled).toBe(false);
   });
   it('職稱可直接點建議；人數與已取得在同一列；已取得留空視為 0', async () => {
     setup();

@@ -31,7 +31,8 @@ export function safetyCardMarker(report: DailyReportV3, trade: TradeSection): st
   const issue = safetyCardGroupIssues(report).find((row) => row.groupKey === key);
   if (issue) return `職安卡 ${issue.message.replace(/^職安卡/, '').split('：')[0]}`;
   const group = findSafetyCardGroup(report, trade);
-  if (!group?.safetyRoles.length) return '職安卡 未調查';
+  // 進入整頁會自動放一列空職稱，沒填職稱不算已填。
+  if (!group?.safetyRoles.some((role) => role.title.trim())) return '職安卡 未調查';
   return '職安卡 已填';
 }
 
