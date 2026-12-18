@@ -210,3 +210,13 @@ describe('職稱的上層工種落地', () => {
     expect(trade).toBeTruthy(); expect(title.payload).toMatchObject({ parent_id: trade.entityId, learning_delta: { usage: 1, finalized: 0 } }); expect(title.dependsOnEntityIds).toEqual([trade.entityId]);
   });
 });
+
+describe('損壞資料備份欄位不上雲', () => {
+  it('invalid* 欄位不產生 set，upsert 也會去掉', async () => {
+    const { buildFieldMutations } = await import('../../src/sync/field-mutations');
+    const role = { id: 'r1', title: 'x', registrations: [], invalidRegistrations: 'bad' };
+    const after = { safetyCards: [{ id: 'g1', safetyRoles: [role], invalidSafetyRoles: 'bad' }], invalidSafetyCards: 'bad' };
+    const changes = buildFieldMutations('daily', { safetyCards: [] }, after);
+    expect(JSON.stringify(changes)).not.toContain('invalid');
+  });
+});
