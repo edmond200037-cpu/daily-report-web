@@ -49,7 +49,9 @@ class AppState {
   activeWorkItemComposerTradeId: string | null = null;
   workItemComposerComposing = false;
   renderToken = 0;
-  safetyCardExpandedTradeId: string | null = null;
+  /** 開啟中的工班職安卡面板；returnToPreview 表示關閉後要回到「檢查與預覽」。純 UI 狀態，不存檔。 */
+  safetyCardPanel: { groupKey: string; returnToPreview: boolean } | null = null;
+  safetyCardReopenPreview = false;
   dailyBasicsExpanded = false;
   justAddedEntry: { kind: 'trade' | 'special'; id: string } | null = null;
   dailyCopyFeedback = '';
@@ -75,6 +77,8 @@ class AppState {
   settingsTemplates: SpecialTemplate[] = [];
   settingsDebug: Record<string, number> = {};
   settingsAllTasks: NamedMemory[] = [];
+  /** trade_job_titles 全部列（設定頁）；由設定載入流程填入。 */
+  settingsAllJobTitles: NamedMemory[] = [];
   settingsAllVendors: NamedMemory[] = [];
   settingsMaterialMemory: MaterialMemoryItem[] = [];
   tradeSearchKeyword = '';
