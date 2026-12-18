@@ -3,9 +3,9 @@ import type { ComponentProps, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { addBarMarkup, dailyMarkup } from './helpers/react-daily';
+import { buildFieldMutations } from '../../src/sync/field-mutations';
 import { appState } from '../../src/app/state';
 import { DailyInputs } from '../../src/app/react-daily-inputs';
-import { tradeGroupKey } from '../../src/daily/daily-output-model';
 import { createContact, createMaterialEntry, createSpecial, createTrade, createWorkItem } from '../../src/domain/daily';
 import { editContactEntry } from '../../src/daily/entry-workflow';
 import { restoreWorkDrafts } from '../../src/daily/work-input';
@@ -109,10 +109,13 @@ describe('React 日報輸入區', () => {
     expect(trade.noWorkerCount).toBe(true);
     expect(saveDefault).toHaveBeenLastCalledWith('trade-1', true);
     html = renderToStaticMarkup(<DailyInputs />);
-    expect(html).not.toContain('data-daily-field="workerCount"');
+    expect(html).toContain('data-daily-field="workerCount"'); // 人數欄保留（停用），版面不跳動
     expect(html).toContain('不計人數 · ');
+    const before = structuredClone(appState.daily.report);
     switchProps.get('不計人數').onPressedChange(false);
-    expect('noWorkerCount' in trade).toBe(false);
+    expect(trade.noWorkerCount).toBe(false);
+    // 回歸：取消必須留下欄位 mutation；只 delete key 時差異比對看不到，儲存後會被還原成「不計人數」。
+    expect(buildFieldMutations('daily', before as never, appState.daily.report as never)).toContainEqual(expect.objectContaining({ op: 'set', field: 'noWorkerCount', value: false, id: trade.id }));
     expect(saveDefault).toHaveBeenLastCalledWith('trade-1', false);
   });
   it('鎖定中不可切換不計人數', () => {
@@ -124,34 +127,11 @@ describe('React 日報輸入區', () => {
     expect(trade.noWorkerCount).toBeUndefined();
     appState.dateSwitching = false;
   });
-  it('工班列顯示職安卡狀態文字（非 Badge）：未調查、人數不符、已填；不計人數不顯示', () => {
-    const trade = editors();
-    const marker = () => buttonProps.get(`職安卡 未調查`);
-    renderToStaticMarkup(<DailyInputs />);
-    expect(marker()).toMatchObject({ 'data-safety-marker': trade.id, size: 'lg', variant: 'ghost' });
-    groupIssues.current = [{ groupKey: `id:${trade.tradeTypeId}`, tradeName: trade.tradeNameSnapshot, kind: 'invalid', message: '人數不符：職稱合計 2 工，工班 3 工' }];
-    trade.tradeTypeId = null; groupIssues.current[0].groupKey = `legacy-name:${trade.tradeNameSnapshot}`;
-    renderToStaticMarkup(<DailyInputs />);
-    expect(buttonProps.has('職安卡 人數不符')).toBe(true);
-    groupIssues.current = [];
-    appState.daily.report.safetyCards = [{ id: 'g', tradeTypeId: null, tradeNameSnapshot: trade.tradeNameSnapshot, sortOrder: 0, createdAt: '', updatedAt: '',
-      safetyRoles: [{ id: 'r', jobTitleId: null, title: '板模工', workerCount: '3', obtained: '3', registrations: [], sortOrder: 0, createdAt: '', updatedAt: '' }] }];
-    groupTotal.current = 3;
-    renderToStaticMarkup(<DailyInputs />);
-    expect(buttonProps.has('職安卡 已填')).toBe(true);
-    buttonProps.clear();
-    trade.noWorkerCount = true;
-    expect(renderToStaticMarkup(<DailyInputs />)).not.toContain('職安卡');
-  });
-  it('點工班列標記開啟該工班面板（不冒泡到列），純 UI 開關不寫入草稿', () => {
-    const trade = editors();
-    renderToStaticMarkup(<DailyInputs />);
-    const before = structuredClone(appState.daily.report);
-    const stop = vi.fn();
-    buttonProps.get('職安卡 未調查').onClick({ stopPropagation: stop });
-    expect(stop).toHaveBeenCalled();
-    expect(openPanel).toHaveBeenCalledWith(tradeGroupKey(trade));
-    expect(appState.daily.report).toEqual(before);
+  it('日報工班列與清單不再顯示職安卡標記', () => {
+    editors();
+    const html = renderToStaticMarkup(<DailyInputs />);
+    expect(html).not.toContain('職安卡');
+    expect([...buttonProps.keys()].some((label) => String(label).startsWith('職安卡'))).toBe(false);
   });
   it('工項詳細區滿寬，棟與樓層三等欄、位置與備註各一列，操作兩等欄並保留復原契約', () => {
     const source = readFileSync(new URL('../../src/app/react-daily-inputs.tsx', import.meta.url), 'utf8');

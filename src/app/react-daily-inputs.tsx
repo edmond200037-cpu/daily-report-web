@@ -14,8 +14,6 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { loadNoWorkerCountDefault, saveNoWorkerCountDefault } from '../data/safety-card-memory';
-import { tradeGroupKey } from '../daily/daily-output-model';
-import { safetyCardMarker } from './react-safety-card-sheet';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import {
   Typeahead,
@@ -35,7 +33,7 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { appState } from './state';
 import { useAppVersion, notifyReact } from './react-store';
 import { isReadOnlySite } from './sync-runtime';
-import { finishTrade, openSafetyCardPage, saveContact, saveMaterial, scrollAndFocus } from '../daily/views/daily-events';
+import { finishTrade, saveContact, saveMaterial, scrollAndFocus } from '../daily/views/daily-events';
 import {
   commitInputMemories,
   persistEntryDraft,
@@ -497,7 +495,7 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
           queryChanged((event.target as HTMLInputElement).value);
       }}
     >
-      <Grid columns={3} gap={2}>
+      <Grid columns={2} gap={2} align="end">
         <TextInput
           label="工種"
           size="lg"
@@ -537,34 +535,32 @@ function TradeEditor({ trade }: { trade: TradeSection }) {
             })
           }
         />
-        <VStack gap={1}>
-          {!trade.noWorkerCount && <TextInput
-            label="人數"
-            size="lg"
-            inputMode="decimal"
-            data-daily-field="workerCount"
-            value={trade.workerCount}
-            isDisabled={locked()}
-            onChange={(value) =>
-              edit(() => {
-                trade.workerCount = value;
-              })
-            }
-          />}
-          <ToggleButton
-            label="不計人數"
-            size="lg"
-            isPressed={trade.noWorkerCount === true}
-            isDisabled={locked()}
-            onPressedChange={(value) => {
-              edit(() => {
-                if (value) trade.noWorkerCount = true;
-                else delete trade.noWorkerCount;
-              });
-              void saveNoWorkerCountDefault(trade.tradeTypeId, value);
-            }}
-          />
-        </VStack>
+        <TextInput
+          label="人數"
+          size="lg"
+          inputMode="decimal"
+          data-daily-field="workerCount"
+          value={trade.workerCount}
+          isDisabled={locked() || trade.noWorkerCount === true}
+          onChange={(value) =>
+            edit(() => {
+              trade.workerCount = value;
+            })
+          }
+        />
+        <ToggleButton
+          label="不計人數"
+          size="lg"
+          isPressed={trade.noWorkerCount === true}
+          isDisabled={locked()}
+          onPressedChange={(value) => {
+            edit(() => {
+              if (value) trade.noWorkerCount = true;
+              else trade.noWorkerCount = false; // 不可 delete：欄位差異只看現有 key，刪除不會寫入／同步
+            });
+            void saveNoWorkerCountDefault(trade.tradeTypeId, value);
+          }}
+        />
       </Grid>
       <Typeahead
         key={epoch}
@@ -888,7 +884,7 @@ function ReadOnlyDailyEntries() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const report = appState.daily.report;
   const groups = [
-    { key: 'trade', label: '施工紀錄', rows: report.tradeSections.map((trade) => ({ id: trade.id, label: `${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}${safetyCardMarker(report, trade) ? ` · ${safetyCardMarker(report, trade)}` : ''}`, preview: () => previewTradeEntry(report, trade.id) })) },
+    { key: 'trade', label: '施工紀錄', rows: report.tradeSections.map((trade) => ({ id: trade.id, label: `${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`, preview: () => previewTradeEntry(report, trade.id) })) },
     { key: 'material', label: '進料', rows: report.standaloneMaterialEntries.map((entry) => ({ id: entry.id, label: `${entry.materialTypeSnapshot} ${entry.itemName} ${entry.quantity} ${entry.unit} ${entry.supplierNameSnapshot}`, preview: () => previewMaterialEntry(report, entry) || '獨立進料尚未連接工種，不會輸出到日報。' })) },
     { key: 'contact', label: '聯絡事項', rows: report.contacts.map((contact) => ({ id: contact.id, label: `${contact.tradeNameSnapshot}｜${contact.vendorNameSnapshot}`, preview: () => previewContactEntry(report, editContactEntry(contact, report.date)) })) },
     { key: 'special', label: '特殊事項', rows: report.specialItems.map((item) => ({ id: item.id, label: item.content.trim() || '（尚未填寫）', preview: () => item.content })) },
@@ -1125,14 +1121,11 @@ export function DailyInputs() {
         <List hasDividers reorderable={reorder('trade')}>
           {report.tradeSections.map((trade) => {
             const works = trade.workItems.filter((work) => work.taskTextSnapshot.trim());
-            const marker = safetyCardMarker(report, trade);
             return <ListItem key={trade.id} itemKey={trade.id} data-trade={trade.id}
               data-daily-action="toggle-trade" swipe={swipe('trade')} isDisabled={locked()}
               onClick={() => { appState.daily.expandedId = trade.id; notifyReact(); }}
               label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot || '待填廠商'}`}
-              description={`${duplicateTradeIds.has(trade.id) ? '可能重複 · ' : ''}${trade.status === 'complete' ? '資料齊全' : '未完成'} · ${trade.noWorkerCount ? '不計人數' : trade.workerCount ? `${trade.workerCount} 人` : '人數未填'} · ${works[0]?.taskTextSnapshot || '尚未填工項'}${works.length > 1 ? `・另 ${works.length - 1} 項` : ''}`}
-              endContent={marker && <Button label={marker} data-safety-marker={trade.id} size="lg" variant="ghost" style={{ marginInlineEnd: 'var(--spacing-4)' }} isDisabled={locked()}
-                onClick={(event) => { event.stopPropagation(); openSafetyCardPage(tradeGroupKey(trade)); }} />} />;
+              description={`${duplicateTradeIds.has(trade.id) ? '可能重複 · ' : ''}${trade.status === 'complete' ? '資料齊全' : '未完成'} · ${trade.noWorkerCount ? '不計人數' : trade.workerCount ? `${trade.workerCount} 人` : '人數未填'} · ${works[0]?.taskTextSnapshot || '尚未填工項'}${works.length > 1 ? `・另 ${works.length - 1} 項` : ''}`} />;
           })}
         </List>
       </VStack>
