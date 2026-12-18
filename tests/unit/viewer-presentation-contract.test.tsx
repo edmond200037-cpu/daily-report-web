@@ -48,7 +48,7 @@ describe('檢視者呈現契約', () => {
     expect(html).toContain('檢查與預覽');
     expect(html).toContain('複製日報文字');
     expect(html).toContain('複製職安卡');
-    expect(html).toContain('職安卡 未調查');
+    expect(html).not.toContain('職安卡 未調查'); // 日報內不再顯示職安卡標記
     expect(html).not.toContain('data-safety-marker');
     for (const text of ['data-daily-add-bar', 'data-astryx-list-reorder', '刪除施工紀錄', '定稿並複製', '補填</button>', 'data-inline-work', 'data-daily-field']) expect(html).not.toContain(text);
   });

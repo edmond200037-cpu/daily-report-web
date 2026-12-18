@@ -13,10 +13,8 @@ import { appState } from './state';
 import { notifyReact } from './react-store';
 import { isReadOnlySite } from './sync-runtime';
 import { showEntrySaveError } from '../daily/views/daily-entry';
-import { tradeGroupKey } from '../daily/daily-output-model';
-import { findSafetyCardGroup, safetyCardGroupIssues } from '../daily/safety-card-formatter';
 import { rememberSafetyCourseDate } from '../data/safety-card-memory';
-import type { DailyReportV3, SafetyCardGroup, SafetyCardRole, TradeSection } from '../domain/daily';
+import type { SafetyCardGroup, SafetyCardRole } from '../domain/daily';
 
 export const locked = () => isReadOnlySite() || appState.dateSwitching || appState.workspaceSwitching;
 const count = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value) : 0);
@@ -25,17 +23,6 @@ const courseLabel = (date: string) => { const [y, m, d] = date.split('-').map(Nu
 export const unobtained = (role: SafetyCardRole) => count(role.workerCount) - count(role.obtained) - role.registrations.reduce((sum, row) => sum + count(row.count), 0);
 
 /** 工班列的職安卡狀態文字：只標在工班第一張要計人數的施工卡；整班不計人數時不顯示。 */
-export function safetyCardMarker(report: DailyReportV3, trade: TradeSection): string | null {
-  const key = tradeGroupKey(trade);
-  if (trade.noWorkerCount || report.tradeSections.find((row) => !row.noWorkerCount && tradeGroupKey(row) === key)?.id !== trade.id) return null;
-  const issue = safetyCardGroupIssues(report).find((row) => row.groupKey === key);
-  if (issue) return `職安卡 ${issue.message.replace(/^職安卡/, '').split('：')[0]}`;
-  const group = findSafetyCardGroup(report, trade);
-  // 進入整頁會自動放一列空職稱，沒填職稱不算已填。
-  if (!group?.safetyRoles.some((role) => role.title.trim())) return '職安卡 未調查';
-  return '職安卡 已填';
-}
-
 function RegistrationRow({ group, role, registration, dates }: { group: SafetyCardGroup; role: SafetyCardRole; registration: SafetyCardRole['registrations'][number]; dates: string[] }) {
   const daily = appState.daily;
   const setDate = (date: string) => {
