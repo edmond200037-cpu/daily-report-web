@@ -1,6 +1,8 @@
 import { TradeSettings } from './react-settings-trades';
 import { MaterialsSettings } from './react-settings-materials';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ToggleButton } from '@astryxdesign/core/ToggleButton';
+import { DEFAULT_HOME_VISIBILITY, loadHomeVisibility, saveHomeVisibility, type HomeVisibility } from '../today/home-visibility';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
@@ -28,11 +30,28 @@ export function SettingsFrame({ title, children, home = false, showReadOnlyNotic
     {children}
   </VStack>;
 }
+const homeVisibilityItems: Array<[keyof HomeVisibility, string]> = [['daily', '施工日報'], ['safetyCard', '職安卡'], ['water', '水位'], ['finalize', '定稿複製']];
+function HomeVisibilitySettings() {
+  const [value, setValue] = useState<HomeVisibility>(DEFAULT_HOME_VISIBILITY);
+  useEffect(() => { let alive = true; void loadHomeVisibility().then((next) => { if (alive) setValue(next); }); return () => { alive = false; }; }, []);
+  const toggle = (key: keyof HomeVisibility, on: boolean) => { const next = { ...value, [key]: on }; setValue(next); void saveHomeVisibility(next); };
+  return <VStack gap={2} data-settings-home-visibility="true">
+    {homeVisibilityItems.map(([key, label]) => {
+      const locked = !value.daily && (key === 'safetyCard' || key === 'finalize');
+      return <VStack key={key} gap={1}>
+        <ToggleButton label={label} size="lg" isPressed={value[key] && !locked} isDisabled={locked} onPressedChange={(on) => toggle(key, on)} />
+        {locked && <Text>需先開啟施工日報</Text>}
+      </VStack>;
+    })}
+  </VStack>;
+}
 export function SettingsHome() {
   const site = appState.accountSites.find((row) => row.id === appState.accountActiveSiteId);
   return <SettingsFrame title="設定" home showReadOnlyNotice>
     <List hasDividers><ListItem label={site?.name ?? '本機模式'} description={appState.accountAuth.user ? `待同步 ${appState.accountPendingCount} 筆` : '登入後可共用工地'} href="#settings/account" />
       <ListItem label={`記憶審核（${appState.memoryCandidates.length} 筆待處理）`} href="#settings/memory" /></List>
+    <Heading level={2}>首頁顯示</Heading>
+    <HomeVisibilitySettings />
     <Heading level={2}>主檔</Heading>
     <List hasDividers>{sectionLabels.map(([key, label]) => <ListItem key={key} label={label} href={`#settings/daily/${key}`} />)}<ListItem label="水位井位" href="#settings/water" /></List>
     <Heading level={2}>資料與協作</Heading>
