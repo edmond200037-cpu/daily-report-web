@@ -1,6 +1,7 @@
 // 第二期合約：職安卡整頁。見 docs/plans/phase2-today-contract.md §5。
 import { useEffect, useState } from 'react';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
+import { Grid } from '@astryxdesign/core/Grid';
 import { Button } from '@astryxdesign/core/Button';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -109,7 +110,7 @@ export function SafetyCardPage() {
     <BottomSheet label="職安卡" isOpen={Boolean(editingGroup)} onOpenChange={(value) => { if (!value) closeEditor(); }} purpose="info" height="tall" padding={0}>
       <Layout height="fill" content={<LayoutContent padding={4} label="職安卡">
         {editingGroup && <GroupEditor key={editingGroup.key} groupKey={editingGroup.key} title={editingGroup.title} dates={dates} />}
-      </LayoutContent>} footer={<LayoutFooter hasDivider padding={4} label="職安卡操作"><Button label="完成" size="lg" variant="primary" onClick={closeEditor} /></LayoutFooter>} />
+      </LayoutContent>} footer={<LayoutFooter hasDivider padding={4} label="職安卡操作"><Grid columns={1}><Button label="完成" size="lg" variant="primary" onClick={closeEditor} /></Grid></LayoutFooter>} />
     </BottomSheet>
   </VStack>;
 }
@@ -125,7 +126,7 @@ export function SafetyCardReview() {
   const switching = appState.workspaceSwitching || appState.dateSwitching;
   const uninvestigated = groups.filter((group) => groupStatus(report, group.key) === '未調查').length;
   return <VStack paddingBlock={2} paddingInline={4}>
-    <HStack gap={3} vAlign="center" data-safety-review>
+    <HStack gap={3} vAlign="center" justify="between" data-safety-review>
       <Text type="supporting" maxLines={2}>{groups.length} 個工班 · {uninvestigated ? `${uninvestigated} 個未調查` : issues.length ? `${issues.length} 個需補填` : '齊全'}</Text>
       <Button label="檢查與預覽" variant="primary" size="lg" data-daily-action="toggle-safety-preview" isDisabled={switching} onClick={() => setPreviewOpen(true)} />
     </HStack>
