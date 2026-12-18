@@ -1,4 +1,4 @@
-import type { DailyReportV3, TradeSection } from '../domain/daily';
+import type { DailyReportV3, SafetyCardGroup, TradeSection } from '../domain/daily';
 import { formatDate } from '../format/date-format';
 import { groupOutputTrades } from './daily-output-model';
 
@@ -46,3 +46,14 @@ export function formatSafetyCardReport(report: DailyReportV3): string {
   const site = report.siteNameSnapshot.trim();
   return `${site ? `${site}:${date}\n` : ''}職安卡:\n\n${groups.join('\n\n')}`;
 }
+
+// 第一期合約介面（子代理 A 實作；子代理 D 只呼叫）。見 docs/plans/phase1-safety-card-contract.md §6。
+export type SafetyCardGroupIssue = { groupKey: string; tradeName: string; kind: 'missing' | 'invalid'; message: string };
+/** 依日報工班順序列出各工班職安卡問題（不計人數的工班不列入）。groupKey = tradeGroupKey。 */
+export function safetyCardGroupIssues(_report: DailyReportV3): SafetyCardGroupIssue[] { return []; }
+/** 找出某施工卡所屬工班的職安卡資料。 */
+export function findSafetyCardGroup(report: DailyReportV3, trade: TradeSection): SafetyCardGroup | undefined {
+  return (report.safetyCards ?? []).find((group) => trade.tradeTypeId ? group.tradeTypeId === trade.tradeTypeId : !group.tradeTypeId && group.tradeNameSnapshot.trim() === trade.tradeNameSnapshot.trim());
+}
+/** 工班人數合計（排除不計人數的卡；只算人數為正整數者）。 */
+export function safetyCardTradeTotal(_report: DailyReportV3, _groupKey: string): number { return 0; }

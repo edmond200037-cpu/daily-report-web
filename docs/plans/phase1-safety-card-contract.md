@@ -67,3 +67,7 @@ ${工班}：...
 
 ## 5. 黃金測試
 `tests/unit/phase1-golden.test.ts` 是使用者提供的兩份範例逐字輸出，所有分支合併後必須通過。
+
+## 6. 跨子代理介面（stub 已在 main 分支，簽名不得改）
+- `src/data/safety-card-memory.ts`（B 實作）：`loadJobTitleSuggestions(tradeTypeId)`、`loadSafetyCourseDates(today)`、`rememberSafetyCourseDate(date)`、`loadNoWorkerCountDefault(tradeTypeId)`、`saveNoWorkerCountDefault(tradeTypeId, value)`。共用工地時走現有 memory partition，與其他主檔同一隔離規則。
+- `src/daily/safety-card-formatter.ts`（A 實作）：`safetyCardGroupIssues(report)`、`findSafetyCardGroup(report, trade)`、`safetyCardTradeTotal(report, groupKey)`；舊的 `safetyCardIssue`／`safetyCardIssues`／`effectiveSafetyCardWorkIds` 由 A 移除或改為以工班為準，並同步修正 D 以外的呼叫端（`daily-events.ts` 屬 D）。
