@@ -1,6 +1,9 @@
 import { Theme } from '@astryxdesign/core/theme';
 import { siteWaterTheme as waterTheme } from '../themes/site-water.js';
 import { useState, type ComponentProps } from 'react';
+import { createPortal } from 'react-dom';
+import { HStack } from '@astryxdesign/core/HStack';
+import { FOOTER_SLOT_ID } from './react-presentation';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
@@ -44,7 +47,7 @@ export function WaterContent({ controller }: { controller: WaterViewController }
     void controller.handleInput({ dataset: reading ? { waterReading: field } : { waterField: field }, value } as unknown as HTMLElement).then(notifyReact);
   };
   return <VStack as="main" padding={4} gap={4} onClick={(event) => event.stopPropagation()} onInput={(event) => event.stopPropagation()} onChange={(event) => event.stopPropagation()}>
-    <Heading level={1} style={{ color: 'var(--color-info)' }}>水位變化</Heading><ReadOnlyNotice />
+    <Heading level={1}>水位變化</Heading><ReadOnlyNotice />
     <Text>{appState.accountActiveSiteId ? `共用工地：${appState.accountSites.find((site) => site.id === appState.accountActiveSiteId)?.name ?? '載入中'}` : '本機量測資料'}</Text>
     {appState.accountAuth.user && <Selector label="切換工地" size="lg" value={appState.accountActiveSiteId ?? ''} onChange={(id) => { if (id) void selectSharedSiteFromWorkspace(id); }} options={appState.accountSites.map((site) => ({ value: site.id, label: site.name }))} isDisabled={appState.workspaceSwitching} />}
     <Button label="設定水位井位" size="lg" href="#settings/water" />
@@ -59,9 +62,13 @@ export function WaterContent({ controller }: { controller: WaterViewController }
       <List hasDividers>{log.readings.map((reading, index) => <ListItem key={reading.pointId} label={<TextInput label={reading.pointNameSnapshot} size="lg" value={String(reading.value)} inputMode="decimal" data-water-reading={reading.pointId} placeholder="空白表示無數據" onChange={(value) => change(String(index), value, true)} isDisabled={locked || busy} />} description={<Text>{changeLabel(projected?.readings.find((row) => row.pointId === reading.pointId)?.change) || '尚無比較基準'}</Text>} />)}</List>
       {!log.readings.length && <Text>請先到「水位井位」新增量測井位。</Text>}
       {issues.map((issue) => <Text key={issue} role="status">{issue}</Text>)}
-      <Button label="儲存量測" size="lg" variant="primary" isDisabled={locked || busy} clickAction={() => run('save-log')} />
       {log.id && <Button label="取消編輯" size="lg" clickAction={() => run('cancel-edit')} />}
     </VStack>}
+    {!readOnly && controller.mode === 'entry' && (() => {
+      const save = <HStack gap={3} vAlign="center" justify="between"><Text type="supporting" maxLines={2}>{issues.length ? `${issues.length} 項待處理` : '資料齊全'}</Text><Button label="儲存量測" size="lg" variant="primary" isDisabled={locked || busy} clickAction={() => run('save-log')} /></HStack>;
+      const slot = typeof document === 'undefined' ? null : document.getElementById(FOOTER_SLOT_ID);
+      return slot ? createPortal(save, slot) : save;
+    })()}
     {(readOnly || controller.mode === 'history') && <VStack gap={3}>
       <Heading level={2}>最近三天量測</Heading>
       <List hasDividers>{[...controller.logs].reverse().map((row) => { const summary = waterLogSummary(row); return <ListItem key={row.id} label={<VStack gap={2} data-water-history={row.id}>

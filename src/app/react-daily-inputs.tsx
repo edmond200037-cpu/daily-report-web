@@ -871,7 +871,7 @@ function ContactEditor() {
 function EditorSheet({ label, isOpen, onClose, footer, children }: { label: string; isOpen: boolean; onClose: () => void; footer: ReactNode; children: ReactNode }) {
   return (
     <BottomSheet label={label} isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose(); }} purpose="info" height="tall" padding={0}>
-      <Layout height="fill" content={<LayoutContent padding={4} label={label}>{children}</LayoutContent>}
+      <Layout height="fill" content={<LayoutContent padding={4} label={label}><VStack gap={4}><Heading level={2}>{label}</Heading>{children}</VStack></LayoutContent>}
         footer={<LayoutFooter hasDivider padding={4} label={`${label}操作`}>
           {appState.dailySaveState === 'conflict' && <Text as="p" role="alert">{dailySyncLabel()}</Text>}
           {footer}
@@ -1178,7 +1178,7 @@ export function DailyInputs() {
       <EditorSheet label="施工紀錄" isOpen={Boolean(editingTrade)} onClose={closeTrade}
         footer={editingTrade && <VStack gap={3}>
           <TradeEntryPreview trade={editingTrade} />
-          <Grid columns={2} gap={2}>
+          <Grid columns={1} gap={2}>
           <Button label="完成施工紀錄" data-daily-action="finish-entry" variant="primary" size="lg" isDisabled={locked()}
             clickAction={() => finishTrade(editingTrade.id)} />
           <Button label="關閉" size="lg" onClick={closeTrade} />
@@ -1192,7 +1192,7 @@ export function DailyInputs() {
           {appState.materialEditor && <EntryPreview text={previewMaterialEntry(report, appState.materialEditor.value)}
             emptyMessage={appState.materialEditor.value.entryType === 'independent' && !appState.materialEditor.value.connectedTradeSectionId
               ? '獨立進料尚未連接工種，不會輸出到日報。' : undefined} />}
-          <Grid columns={2} gap={2}>
+          <Grid columns={1} gap={2}>
           <Button label="儲存進料" data-daily-action="save-material" variant="primary" size="lg" isDisabled={locked()}
             clickAction={() => saveMaterial()} />
           <Button label="取消進料輸入" size="lg" clickAction={cancelMaterial} />
@@ -1208,7 +1208,7 @@ export function DailyInputs() {
       <EditorSheet label="聯絡事項" isOpen={Boolean(appState.contactEditor)} onClose={cancelContact}
         footer={<VStack gap={3}>
           {appState.contactEditor && <EntryPreview text={previewContactEntry(report, appState.contactEditor)} />}
-          <Grid columns={2} gap={2}>
+          <Grid columns={1} gap={2}>
           <Button label="完成聯絡事項" data-daily-action="save-contact" variant="primary" size="lg" isDisabled={locked()}
             clickAction={() => saveContact()} />
           <Button label="取消聯絡輸入" size="lg" clickAction={cancelContact} />
@@ -1222,7 +1222,7 @@ export function DailyInputs() {
         </VStack>}
       </EditorSheet>
       <EditorSheet label="特殊事項" isOpen={Boolean(editingSpecial)} onClose={closeSpecial}
-        footer={editingSpecial && <Grid columns={2} gap={2}>
+        footer={editingSpecial && <Grid columns={1} gap={2}>
           <Button label="完成特殊事項" data-daily-action="toggle-special" variant="primary" size="lg" onClick={closeSpecial} />
           {appState.justAddedEntry?.kind === 'special' && appState.justAddedEntry.id === editingSpecial.id
             ? <Button label="取消新增" data-daily-action="cancel-new-entry" size="lg" onClick={() => {

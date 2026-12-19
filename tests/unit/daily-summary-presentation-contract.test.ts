@@ -109,12 +109,12 @@ describe('React 日報資料列契約', () => {
     expect(html).toContain('不連接');
     expect(html).toContain('astryx-selector');
   });
-  it('進料編輯 Sheet 兩欄並排，備註預設收合', () => {
+  it('進料編輯 Sheet 操作上下整寬，備註預設收合', () => {
     const html = dailyMarkup(() => {
       startMaterialEditor('normal');
     });
     expect(html).toContain('data-material-editor=');
-    expect(html).toContain('data-columns="2"');
+    expect(html).toContain('data-columns="1"');
     expect(html).toContain('＋加備註');
     expect(html).toContain('連接工種');
     expect(html).toContain('不連接');

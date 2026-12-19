@@ -14,3 +14,11 @@ html { scrollbar-gutter: stable; }
   min-inline-size: 44px;
   min-block-size: 44px;
 }
+
+/* 底部固定列插槽沒有內容時整列隱藏。 */
+.astryx-layout-footer:has([data-footer-slot]:empty) { display: none; }
+
+/* AppShell height="auto" 不撐滿視窗；讓殼內版面撐滿，底部固定列才會貼齊視窗底部。
+   shortcut: 覆寫 Astryx 內部 class，升級可能失效；改用 height="fill" 須先把 add-bar.ts、react-daily-addbar.tsx、useFooterSafety 從 window 捲動改成 <main> 捲動。 */
+.astryx-app-shell > .astryx-layout { flex: 1 0 auto; display: flex; flex-direction: column; }
+.astryx-app-shell > .astryx-layout > * { flex: 1 0 auto; }

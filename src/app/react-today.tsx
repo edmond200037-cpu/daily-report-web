@@ -46,10 +46,10 @@ export function TodayPage() {
     return () => { alive = false; };
   }, [report.date, report.siteId, switching]);
 
-  if (!data || switching) return <VStack gap={4} padding={3}><Text type="supporting" role="status">讀取中…</Text></VStack>;
+  if (!data || switching) return <VStack gap={4} padding={4}><Text type="supporting" role="status">讀取中…</Text></VStack>;
 
   const status = computeTodayStatus({ report, visibility: effectiveHomeVisibility(data.visibility), waterLogs: data.water, finalized: data.finalized, syncOperations: appState.accountSyncOperations });
-  return <VStack gap={4} padding={3}>
+  return <VStack gap={4} padding={4}>
     {/* 日期與工地由頂部列顯示（WorkspaceFrame），這裡不重複。 */}
     <Heading level={1} data-today-progress="">今日進度 {status.done}/{status.total}</Heading>
     {status.allDone && <Heading level={2}>今天都完成了</Heading>}
