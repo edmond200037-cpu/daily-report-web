@@ -871,7 +871,7 @@ function ContactEditor() {
 function EditorSheet({ label, isOpen, onClose, footer, children }: { label: string; isOpen: boolean; onClose: () => void; footer: ReactNode; children: ReactNode }) {
   return (
     <BottomSheet label={label} isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose(); }} purpose="info" height="tall" padding={0}>
-      <Layout height="fill" content={<LayoutContent padding={4} label={label}>{children}</LayoutContent>}
+      <Layout height="fill" content={<LayoutContent padding={4} label={label}><VStack gap={4}><Heading level={2}>{label}</Heading>{children}</VStack></LayoutContent>}
         footer={<LayoutFooter hasDivider padding={4} label={`${label}操作`}>
           {appState.dailySaveState === 'conflict' && <Text as="p" role="alert">{dailySyncLabel()}</Text>}
           {footer}
