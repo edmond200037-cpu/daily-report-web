@@ -22,11 +22,10 @@ import { ReadOnlyNotice } from './react-read-only';
 import { saveTradeSettings, saveMaterialTypeSettings } from '../settings/settings-actions';
 
 export { preStyle } from './shell';
-export function SettingsFrame({ title, children, home = false, showReadOnlyNotice = false, backTo = 'settings' }: { title: string; children: ReactNode; home?: boolean; showReadOnlyNotice?: boolean; backTo?: 'settings' | 'today' }) {
+export function SettingsFrame({ title, children, showReadOnlyNotice = false }: { title: string; children: ReactNode; showReadOnlyNotice?: boolean }) {
   return <VStack as="main" padding={4} gap={4} inert={appState.workspaceSwitching || appState.dateSwitching}>
     <Heading level={1}>{title}</Heading>
     {showReadOnlyNotice && <ReadOnlyNotice />}
-    {!home && <Button size="lg" label={backTo === 'today' ? '返回今日' : '返回設定'} href={backTo === 'today' ? '#today' : '#settings'} />}
     {children}
   </VStack>;
 }
@@ -47,7 +46,7 @@ function HomeVisibilitySettings() {
 }
 export function SettingsHome() {
   const site = appState.accountSites.find((row) => row.id === appState.accountActiveSiteId);
-  return <SettingsFrame title="設定" home showReadOnlyNotice>
+  return <SettingsFrame title="設定" showReadOnlyNotice>
     <List hasDividers><ListItem label={site?.name ?? '本機模式'} description={appState.accountAuth.user ? `待同步 ${appState.accountPendingCount} 筆` : '登入後可共用工地'} href="#settings/account" />
       <ListItem label={`記憶審核（${appState.memoryCandidates.length} 筆待處理）`} href="#settings/memory" /></List>
     <Heading level={2}>首頁顯示</Heading>

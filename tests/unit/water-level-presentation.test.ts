@@ -58,7 +58,7 @@ describe('水位摘要呈現契約', () => {
 });
 
 describe('React 井位設定', () => {
- it('初始頁使用設定子頁及新增入口', () => { const html = settingsMarkup(WaterPointsSettings); expect(html).toContain('水位井位'); expect(html).toContain('新增井位'); expect(html).toContain('href="#settings"'); });
+ it('初始頁使用設定子頁及新增入口', () => { const html = settingsMarkup(WaterPointsSettings); expect(html).toContain('水位井位'); expect(html).toContain('新增井位'); expect(html).not.toContain('返回設定'); });
  it('刪除影響範圍保持可見', () => { expect(settingsMarkup(WaterPointsSettings)).toContain('既有歷史紀錄保留名稱快照'); });
  it('空白清單提供清楚狀態，CRUD 由瀏覽器測試覆蓋', () => { expect(settingsMarkup(WaterPointsSettings)).toContain('尚無井位'); });
 });

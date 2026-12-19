@@ -13,30 +13,35 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
+import { LayerProvider } from '@astryxdesign/core/Layer';
 import { List, ListItem } from '@astryxdesign/core/List';
 import type { FinalizedDailyReport } from '../domain/daily';
 import { themes, defaultThemeSlug } from '../astryx-themes';
 
 // Frame follows shell-top-nav: navigation above one centered content region.
-export function WorkspaceFrame({ selected, title, children, footer, addBar }: { selected: string; title?: string; children: ReactNode; footer?: ReactNode; addBar?: ReactNode }) {
+export function WorkspaceFrame({ selected, title, children, footer, addBar, back = { href: '#today', label: '← 今日' } }: { selected: string; title?: string; children: ReactNode; footer?: ReactNode; addBar?: ReactNode; back?: { href: string; label: string } }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   useFooterSafety(contentRef, footerRef, Boolean(footer));
-  return <InternationalizationProvider locale="zh-TW" messages={{ 'zh-TW': zhTW }} overrides={astryxOverrides}><Theme theme={selected === 'water-level' ? waterTheme : themes[defaultThemeSlug]}>
+  return <InternationalizationProvider locale="zh-TW" messages={{ 'zh-TW': zhTW }} overrides={astryxOverrides}><Theme theme={selected === 'water-level' ? waterTheme : themes[defaultThemeSlug]}><LayerProvider toast={{ position: 'topEnd', inset: { top: 96 } }}>
     <AppShell height="auto" variant="surface" topNav={<VStack gap={0}>
-      <HStack as="nav" aria-label="頁面導覽" padding={2} gap={2} align="center" justify="between">
+      <HStack as="nav" aria-label="頁面導覽" paddingBlock={2} paddingInline={5} gap={2} align="center" justify="between">
         {selected === 'today' ? <>
           <Button href="#daily" variant="ghost" size="lg" label={title || '今日'} />
           <Button href="#settings" variant="ghost" size="lg" isIconOnly label="設定" icon={<Text aria-hidden>⚙</Text>} />
-        </> : <Button href="#today" variant="ghost" size="lg" label="← 今日" />}
+        </> : <Button href={back.href} variant="ghost" size="lg" label={back.label} />}
       </HStack>
       {addBar}
     </VStack>}>
-      <Layout height="auto" contentWidth="60rem" content={<LayoutContent ref={contentRef}>{children}</LayoutContent>}
+      <Layout height="fill" contentWidth="60rem" content={<LayoutContent ref={contentRef}>{children}</LayoutContent>}
         footer={footer ? <LayoutFooter ref={footerRef} hasDivider padding={0} label="日報檢查與複製">{footer}</LayoutFooter> : undefined} />
     </AppShell>
-  </Theme></InternationalizationProvider>;
+  </LayerProvider></Theme></InternationalizationProvider>;
 }
+
+/** 殼層底部固定列的插槽；水位內容在另一個 React root，用 portal 放進來（空時整列隱藏，見 styles.css）。 */
+export const FOOTER_SLOT_ID = 'workspace-footer-slot';
+export function FooterSlot() { return <VStack id={FOOTER_SLOT_ID} data-footer-slot="" paddingBlock={2} paddingInline={8} />; }
 
 export function ReportHistoryList({ reports }: { reports: FinalizedDailyReport[] }) {
   return <VStack padding={4} gap={4}>

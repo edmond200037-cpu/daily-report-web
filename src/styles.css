@@ -14,3 +14,10 @@ html { scrollbar-gutter: stable; }
   min-inline-size: 44px;
   min-block-size: 44px;
 }
+
+/* 底部固定列插槽沒有內容時整列隱藏。 */
+.astryx-layout-footer:has([data-footer-slot]:empty) { display: none; }
+
+/* AppShell height="auto" 不撐滿視窗；讓殼內版面撐滿，底部固定列才會貼齊視窗底部。 */
+.astryx-app-shell > .astryx-layout { flex: 1 0 auto; display: flex; flex-direction: column; }
+.astryx-app-shell > .astryx-layout > * { flex: 1 0 auto; }

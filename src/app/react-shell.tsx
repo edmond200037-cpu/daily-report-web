@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { WorkspaceFrame, ReportHistoryList } from './react-presentation';
+import { WorkspaceFrame, ReportHistoryList, FooterSlot } from './react-presentation';
 import { formatDate } from '../format/date-format';
 import { app, appState } from './state';
 import { useAppVersion } from './react-store';
@@ -24,9 +24,11 @@ function Shell() {
   const today = route?.module === 'today' && route.page === 'main';
   const finalize = route?.module === 'today' && route.page === 'finalize';
   const safetyCard = route?.module === 'daily' && route.page === 'safety-card';
+  const waterMain = route?.module === 'water-level' && route.page === 'main';
   const shellPage = history || today || finalize || safetyCard;
   const selected = today ? 'today' : location.hash.startsWith('#settings') ? 'settings' : route?.module === 'water-level' ? 'water-level' : 'daily';
-  return <WorkspaceFrame selected={selected} title={report ? `${formatDate(report.date)}${report.siteNameSnapshot ? `｜${report.siteNameSnapshot}` : ''}` : undefined} footer={daily ? <DailyReview /> : safetyCard ? <SafetyCardReview /> : undefined} addBar={daily ? <DailyAddBar /> : undefined}>
+  const back = selected === 'settings' && location.hash !== '#settings' ? { href: '#settings', label: '← 設定' } : undefined;
+  return <WorkspaceFrame selected={selected} back={back} title={report ? `${formatDate(report.date)}${report.siteNameSnapshot ? `｜${report.siteNameSnapshot}` : ''}` : undefined} footer={daily ? <DailyReview /> : safetyCard ? <SafetyCardReview /> : waterMain ? <FooterSlot /> : undefined} addBar={daily ? <DailyAddBar /> : undefined}>
         <ConfirmationDialog />
         {daily && <DailyContext />}
         {history && <ReportHistoryList reports={appState.finalizedReports} />}

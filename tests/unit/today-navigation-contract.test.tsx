@@ -30,10 +30,11 @@ describe('今日首頁導覽契約', () => {
     expect(readFileSync(new URL('../../src/today/today-status.ts', import.meta.url), 'utf8')).toContain("href: '#today/sync-conflicts'");
     expect(parseRoute('#today/sync-conflicts')).toEqual({ module: 'account', page: 'debug', from: 'today' });
     expect(parseRoute('#settings/debug')).toEqual({ module: 'account', page: 'debug' });
-    const settings = readFileSync(new URL('../../src/app/react-settings.tsx', import.meta.url), 'utf8');
-    expect(settings).toContain("backTo === 'today' ? '返回今日' : '返回設定'");
-    expect(settings).toContain("backTo === 'today' ? '#today' : '#settings'");
-    expect(readFileSync(new URL('../../src/app/react-account.tsx', import.meta.url), 'utf8')).toContain("from === 'today' ? 'today' : 'settings'");
+    // 返回鈕統一在殼頂部列：只有 #settings 子頁回設定，其餘（含 #today/sync-conflicts）回今日。
+    const shell = readFileSync(new URL('../../src/app/react-shell.tsx', import.meta.url), 'utf8');
+    expect(shell).toContain("selected === 'settings' && location.hash !== '#settings'");
+    expect(shell).toContain("label: '← 設定'");
+    expect(readFileSync(new URL('../../src/app/react-presentation.tsx', import.meta.url), 'utf8')).toContain("label: '← 今日'");
   });
   it('預設與未知 hash 回到 today，舊書籤 #daily 仍進日報', () => {
     expect(parseRoute('')).toEqual({ module: 'today', page: 'main' });

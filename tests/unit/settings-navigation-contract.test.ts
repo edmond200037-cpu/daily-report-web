@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { settingsMarkup, appState, settingsState } from './helpers/react-settings';
 import { SettingsHome, MasterSettings, MemoryReview, BackupSettings } from '../../src/app/react-settings';
@@ -14,6 +15,6 @@ describe('React 設定導覽契約', () => {
   it('位置可帶樓層', () => { const html = settingsMarkup(MasterSettings, () => { settingsState.activeSection = 'locations'; settingsState.adding = true; }); for (const text of ['起始樓層', '結束樓層', '位置']) expect(html).toContain(text); });
   it('備份使用檔案選擇與下載', () => { const html = settingsMarkup(BackupSettings); expect(html).toContain('下載記憶備份'); expect(html).toContain('type="file"'); expect(html).toContain('data-memory-backup-import="true"'); });
   it('水位井位由設定直達', () => { expect(settingsMarkup(SettingsHome)).toContain('href="#settings/water"'); });
-  it('子頁一律返回設定', () => { expect(settingsMarkup(MasterSettings)).toContain('href="#settings"'); });
+  it('子頁返回鈕只在殼頂部列，內文不重複', () => { expect(settingsMarkup(MasterSettings)).not.toContain('返回設定'); expect(readFileSync(new URL('../../src/app/react-shell.tsx', import.meta.url), 'utf8')).toContain("label: '← 設定'"); });
   it('審核入口即使空清單仍可使用', () => { const html = settingsMarkup(MemoryReview); expect(html).toContain('目前沒有待審核的記憶'); expect(settingsMarkup(SettingsHome)).toContain('href="#settings/memory"'); });
 });
