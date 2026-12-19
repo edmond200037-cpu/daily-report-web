@@ -148,8 +148,8 @@ export function SafetyCardReview() {
   const switching = appState.workspaceSwitching || appState.dateSwitching;
   const uninvestigated = groups.filter((group) => groupStatus(report, group.key) === '未調查').length;
   return <VStack paddingBlock={2} paddingInline={8}>
-    <HStack gap={3} vAlign="center" justify="between" data-safety-review>
-      <Text type="supporting" maxLines={2}>{groups.length} 個工班 · {uninvestigated ? `${uninvestigated} 個未調查` : issues.length ? `${issues.length} 個需補填` : '齊全'}</Text>
+    <HStack gap={3} vAlign="center" data-safety-review>
+      <VStack style={{ flex: 1, minWidth: 0 }}><Text type="supporting">{groups.length} 個工班 · {uninvestigated ? `${uninvestigated} 個未調查` : issues.length ? `${issues.length} 個需補填` : '齊全'}</Text></VStack>
       <Button label="檢查與預覽" variant="primary" size="lg" data-daily-action="toggle-safety-preview" isDisabled={switching} onClick={() => setPreviewOpen(true)} />
     </HStack>
     <BottomSheet label="檢查與預覽" isOpen={previewOpen} onOpenChange={setPreviewOpen} height="hug" padding={0}>

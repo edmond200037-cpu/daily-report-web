@@ -98,8 +98,8 @@ export function DailyReview() {
   const unavailable = Boolean(drafts.length || appState.contactEditor);
   const changeOpen = (value: boolean) => { if (value) finalFocusRef.current = null; setOpen(value); };
   return <VStack paddingBlock={2} paddingInline={8}>
-    <HStack gap={3} vAlign="center" justify="between">
-      <Text type="supporting" maxLines={2}>{report.tradeSections.length} 筆施工 · {report.tradeSections.reduce((sum, trade) => sum + (!trade.noWorkerCount && validateWorkerCount(trade.workerCount) ? Number(trade.workerCount) : 0), 0)} 人 · {report.contacts.length} 筆聯絡 · {unavailable ? `尚有 ${drafts.length + Number(Boolean(appState.contactEditor))} 筆需補填` : complete ? '齊全' : '尚無施工紀錄'}</Text>
+    <HStack gap={3} vAlign="center">
+      <VStack style={{ flex: 1, minWidth: 0 }}><Text type="supporting">{report.tradeSections.length} 筆施工 · {report.tradeSections.reduce((sum, trade) => sum + (!trade.noWorkerCount && validateWorkerCount(trade.workerCount) ? Number(trade.workerCount) : 0), 0)} 人 · {report.contacts.length} 筆聯絡 · {unavailable ? `尚有 ${drafts.length + Number(Boolean(appState.contactEditor))} 筆需補填` : complete ? '齊全' : '尚無施工紀錄'}</Text></VStack>
       <Button label="檢查與預覽" variant="primary" size="lg" data-daily-action="toggle-preview" isDisabled={locked} onClick={() => changeOpen(true)} />
     </HStack>
     <BottomSheet label="檢查與預覽" isOpen={open} onOpenChange={changeOpen} finalFocusRef={finalFocusRef} height="hug" padding={0}>
