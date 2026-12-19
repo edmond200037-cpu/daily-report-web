@@ -54,7 +54,7 @@ function setup() {
   fake.output = '職安卡文字'; fake.total = 3;
   return trade;
 }
-const renderReview = () => renderToStaticMarkup(<DailyReview />);
+const renderReview = () => renderToStaticMarkup(<SafetyCardReview />);
 const copy = () => controls.buttons.get('複製職安卡');
 
 beforeEach(() => {
@@ -69,17 +69,20 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('職安卡預覽與複製', () => {
-  it('預覽依工班列出問題，填寫按鈕導向職安卡整頁並指定該工班', () => {
+  it('日報預覽只看日報：不出現職安卡問題、文字與複製按鈕', () => {
+    setup();
+    const html = renderToStaticMarkup(<DailyReview />);
+    expect(html).not.toContain('職安卡'); expect(html).not.toContain('copy-safety-card');
+    expect(controls.buttons.has('複製職安卡')).toBe(false);
+  });
+  it('職安卡預覽依工班列出問題，填寫按鈕打開該工班編輯', () => {
     const trade = setup();
-    const before = structuredClone(appState.daily.report);
     const html = renderReview();
     expect(html).toContain('模板工程'); expect(html).toContain('未調查'); expect(html).toContain('職安卡文字');
-    expect(controls.buttons.get('填寫')).toMatchObject({ 'data-daily-action': 'fix-safety-card', 'data-group-key': tradeGroupKey(trade), size: 'lg' });
-    expect(appState.daily.report).toEqual(before);
+    expect(controls.buttons.get('填寫')).toMatchObject({ 'data-daily-action': 'fix-safety-card', size: 'lg' });
     controls.buttons.get('填寫').onClick();
-    expect(location.hash).toBe('#daily/safety-card');
-    expect(appState.safetyCardTarget).toBe(tradeGroupKey(trade));
-    expect(appState.daily.report).toEqual(before);
+    expect(renderToStaticMarkup(<SafetyCardPage />)).toContain(`data-safety-group="${tradeGroupKey(trade)}"`);
+    setEditing(null);
   });
   it('任何工班有問題都不可複製職安卡（按鈕與動作層）；無問題才可複製且不改草稿', async () => {
     setup();
@@ -183,6 +186,16 @@ describe('職安卡整頁', () => {
     fake.issues = [];
     // 自動放的空職稱列不算已填。
     expect(renderPage()).toContain('未調查'); expect(copy().isDisabled).toBe(false);
+  });
+  it('日報調整施工順序後，職安卡列跟著同樣順序', () => {
+    setup();
+    const second = createTrade('鋼筋工程', '乙廠商', 1, 'trade-2');
+    Object.assign(second, { workerCount: '2', status: 'complete' });
+    appState.daily.report.tradeSections.push(second);
+    const order = () => [...renderPage(false).matchAll(/data-safety-group-row="([^"]+)"/g)].map((match) => match[1]);
+    expect(order()).toEqual([tradeGroupKey(appState.daily.report.tradeSections[0]), tradeGroupKey(second)]);
+    appState.daily.reorderTrades(1, 0);
+    expect(order()[0]).toBe(tradeGroupKey(second));
   });
   it('職稱可直接點建議；人數與已取得在同一列；已取得留空視為 0', async () => {
     setup();

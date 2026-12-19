@@ -34,6 +34,7 @@ function diffCollection(before: Record<string, unknown>[], after: Record<string,
   for (const [id, row] of next) {
     const old = previous.get(id);
     if (!old) { output.push({ op: 'upsert', collection, id, value: withoutLocalOnly(row), ...(parentId ? { parentId } : {}) }); continue; }
+    // shortcut: a removed key emits no mutation (merge restores the old value), so UI must write false/''/[] instead of `delete`; emitting null here would be rejected by audit_assert_changes for boolean/array/legacy fields.
     for (const [field, value] of Object.entries(row)) {
       if (ignored.has(field) || nested[collection]?.includes(field) || JSON.stringify(old[field]) === JSON.stringify(value)) continue;
       output.push({ op: 'set', collection, id, field, value: structuredClone(value), ...(parentId ? { parentId } : {}) });
