@@ -1,6 +1,6 @@
 import type { DailyReportV3 } from '../domain/daily';
 import { formatDailyReport } from '../daily/daily-formatter';
-import { findSafetyCardGroup, safetyCardGroupIssues } from '../daily/safety-card-formatter';
+import { safetyCardGroupIssues } from '../daily/safety-card-formatter';
 import type { HomeVisibility } from './home-visibility';
 
 export type TodayRowKey = 'conflict' | 'daily' | 'safety' | 'water' | 'finalize';
@@ -38,10 +38,7 @@ export function computeTodayStatus({ report, visibility, waterLogs, finalized, s
   const drafts = report.tradeSections.filter((trade) => trade.status === 'draft').length;
   const trades = report.tradeSections.length;
   const dailyDone = trades > 0 && drafts === 0;
-  // 與工班列「職安卡」標記一致：未完成的施工卡沒有職稱也算未調查。
-  const unsurveyed = report.tradeSections.filter((trade) => trade.status === 'draft' && !trade.noWorkerCount && !findSafetyCardGroup(report, trade)?.safetyRoles.some((role) => role.title.trim()));
-  const issues = [...safetyCardGroupIssues(report), ...unsurveyed.map((trade) => ({ kind: 'missing' as const, tradeName: trade.tradeNameSnapshot, message: '未調查' }))]
-    .filter((issue, index, all) => all.findIndex((other) => other.tradeName === issue.tradeName) === index);
+  const issues = safetyCardGroupIssues(report);
   const needsSafety = report.tradeSections.some((trade) => !trade.noWorkerCount);
   const safetyDone = issues.length === 0;
 

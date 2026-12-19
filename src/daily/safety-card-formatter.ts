@@ -37,10 +37,15 @@ function groupIssue(report: DailyReportV3, group: OutputTradeGroup): { kind: 'mi
   return sum === total ? undefined : { kind: 'invalid', message: `人數不符：職稱合計 ${sum} 工，工班 ${total} 工` };
 }
 
-/** 依日報工班順序列出各工班職安卡問題（不計人數的工班不列入）。groupKey = tradeGroupKey。 */
+/**
+ * 依日報工班順序列出各工班職安卡問題（不計人數的工班不列入）。groupKey = tradeGroupKey。
+ * 含未完成施工卡（例如換日帶入後人數還沒填）的工班一律算有問題，不得顯示已填；輸出文字仍只含完成的卡。
+ */
 export function safetyCardGroupIssues(report: DailyReportV3): SafetyCardGroupIssue[] {
-  return groupOutputTrades(report).filter((group) => countedSections(group).length).flatMap((group) => {
-    const issue = groupIssue(report, group);
+  return groupOutputTrades(report, false).filter((group) => countedSections(group).length).flatMap((group) => {
+    const hasDraft = countedSections(group).some((trade) => trade.status === 'draft');
+    const titled = findSafetyCardGroup(report, group.sections[0])?.safetyRoles.some((role) => role.title.trim());
+    const issue = hasDraft ? (titled ? { kind: 'invalid' as const, message: '施工卡未完成' } : { kind: 'missing' as const, message: '未調查' }) : groupIssue(report, group);
     return issue ? [{ groupKey: group.key, tradeName: group.title, ...issue }] : [];
   });
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDailyDraft, createMaterialEntry, createTrade, createWorkItem, type DailyReportV3, type SafetyCardGroup, type SafetyCardRole, type TradeSection } from '../../src/domain/daily';
 import { formatDailyReport } from '../../src/daily/daily-formatter';
-import { formatSafetyCardReport } from '../../src/daily/safety-card-formatter';
+import { formatSafetyCardReport, safetyCardGroupIssues } from '../../src/daily/safety-card-formatter';
+import { carryForwardSafetyCards, carryForwardTrades } from '../../src/daily/carry-forward';
 
 // 使用者提供的兩份正確範例（2026-12-18），逐字比對；見 docs/plans/phase1-safety-card-contract.md。
 const trade = (tradeTypeId: string, name: string, vendor: string, workers: string | null, tasks: string[], sortOrder: number): TradeSection => ({
@@ -91,5 +92,22 @@ describe('第一期實測修正', () => {
     const report = example();
     report.safetyCards![3].safetyRoles[0].obtained = '';
     expect(formatSafetyCardReport(report)).toContain('雜工：粗工(2工-皆已報名116.2.21課程)。');
+  });
+});
+
+describe('換日帶入後的職安卡狀態', () => {
+  it('施工卡未完成（人數未填）時，該工班職安卡不是已填，且輸出文字行為不變', () => {
+    const source = example();
+    const next = { ...createDailyDraft(null, '鑫天地六期', '2026-12-19'), tradeSections: carryForwardTrades(source), safetyCards: carryForwardSafetyCards(source) };
+    const issues = safetyCardGroupIssues(next);
+    expect(issues.length).toBeGreaterThan(0);
+    expect(issues.some((issue) => issue.tradeName === '模板工程' && issue.message === '施工卡未完成')).toBe(true);
+    expect(formatSafetyCardReport(next)).toBe('');
+  });
+  it('沒有職稱的未完成工班是「未調查」', () => {
+    const report = example();
+    report.safetyCards![0].safetyRoles = [];
+    report.tradeSections[0].status = 'draft';
+    expect(safetyCardGroupIssues(report).find((issue) => issue.tradeName === '模板工程')).toMatchObject({ kind: 'missing', message: '未調查' });
   });
 });
