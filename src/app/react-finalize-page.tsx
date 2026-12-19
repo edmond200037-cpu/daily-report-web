@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Heading } from '@astryxdesign/core/Heading';
+import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { appState } from './state';
@@ -17,13 +18,14 @@ import { DEFAULT_HOME_VISIBILITY, effectiveHomeVisibility, loadHomeVisibility, t
 
 const preStyle = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit', margin: 0 } as const;
 
-function Block({ title, href, linkLabel, text, empty, notice, children }: { title: string; href: string; linkLabel: string; text: string; empty: string; notice?: string; children?: React.ReactNode }) {
+// 文字卡片本身就是跳轉連結（點卡片進入對應功能修改）；複製按鈕放在卡片外，避免誤觸跳轉。
+function Block({ title, href, text, empty, notice, children }: { title: string; href: string; text: string; empty: string; notice?: string; children?: React.ReactNode }) {
   return <VStack gap={3} as="section" aria-label={title} className="daily-section" data-finalize-block={title}>
     <Heading level={2}>{title}</Heading>
     {notice && <Text role="status" type="supporting">{notice}</Text>}
-    <pre style={preStyle}>{text || empty}</pre>
+    <List hasDividers><ListItem href={href} data-finalize-link={href} aria-label={`${title}，點此修改`} endContent={<Text aria-hidden>›</Text>}
+      label={<pre style={preStyle}>{text || empty}</pre>} /></List>
     {children}
-    <Button label={linkLabel} href={href} size="lg" variant="ghost" />
   </VStack>;
 }
 
@@ -45,18 +47,18 @@ export function FinalizePage() {
   const copyWater = () => { void navigator.clipboard.writeText(waterText).then(() => { appState.dailyCopyFeedback = '已複製水位。'; notifyReact(); }); };
   return <VStack gap={6} padding={4} as="main" aria-label="定稿複製">
     <Heading level={1}>定稿複製</Heading>
-    <Text type="supporting">本頁只看與複製文字；要修改請按各段下方的連結。</Text>
+    <Text type="supporting">本頁只看與複製文字；點文字卡片可跳到對應功能修改。</Text>
     <output className="daily-output__feedback">{appState.dailyCopyFeedback}</output>
-    <Block title="施工日報" href="#daily" linkLabel="前往施工日報修改" text={formatDailyReport(report)} empty="尚無日報內容。"
+    <Block title="施工日報" href="#daily" text={formatDailyReport(report)} empty="尚無日報內容。"
       notice={dailyIssues.length ? `尚未完成：${dailyIssues[0]}` : undefined}>
       <Button label="複製日報文字" size="lg" isDisabled={switching || dailyIssues.length > 0} clickAction={() => copyDaily()} data-daily-action="copy" />
       {!isReadOnlySite() && <Button label="定稿並複製（草稿保留）" size="lg" variant="primary" isDisabled={switching || dailyIssues.length > 0} clickAction={() => finalizeDaily()} data-daily-action="finalize" />}
     </Block>
-    {visibility.safetyCard && <Block title="職安卡" href="#daily/safety-card" linkLabel="前往職安卡修改" text={safetyText} empty="尚無職安卡資料。"
+    {visibility.safetyCard && <Block title="職安卡" href="#daily/safety-card" text={safetyText} empty="尚無職安卡資料。"
       notice={safetyIssues.length ? `${safetyIssues[0].tradeName}：${safetyIssues[0].message}` : undefined}>
       <Button label="複製職安卡" size="lg" isDisabled={switching || !safetyText || safetyIssues.length > 0} clickAction={() => copySafetyCard()} data-daily-action="copy-safety-card" />
     </Block>}
-    {visibility.water && <Block title="水位" href="#water-level" linkLabel="前往水位修改" text={waterText} empty={water === null ? '讀取中…' : '近三天尚無水位紀錄。'}>
+    {visibility.water && <Block title="水位" href="#water-level" text={waterText} empty={water === null ? '讀取中…' : '近三天尚無水位紀錄。'}>
       <Button label="複製水位（近三天）" size="lg" isDisabled={switching || !waterText} onClick={copyWater} data-daily-action="copy-water" />
     </Block>}
   </VStack>;

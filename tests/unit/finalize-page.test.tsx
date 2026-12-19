@@ -17,8 +17,8 @@ describe('定稿複製頁', () => {
       daily.report.tradeSections = [trade];
     });
     const html = renderToStaticMarkup(<FinalizePage />);
-    for (const text of ['複製日報文字', '定稿並複製', '前往施工日報修改', '模板工程']) expect(html).toContain(text);
-    expect(html).toContain('href="#daily"');
+    for (const text of ['複製日報文字', '定稿並複製', '模板工程']) expect(html).toContain(text);
+    expect(html).toContain('href="#daily"'); expect(html).not.toContain('前往');
     expect(html).not.toContain('<input'); expect(html).not.toContain('<textarea');
   });
 });
