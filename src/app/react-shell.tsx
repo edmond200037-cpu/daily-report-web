@@ -9,6 +9,7 @@ import { DailyContext, DailyReview } from './react-daily';
 import { DailyAddBar } from './react-daily-addbar';
 import { ConfirmationDialog } from './react-confirm';
 import { TodayPage } from './react-today';
+import { FinalizePage } from './react-finalize-page';
 import { SafetyCardPage, SafetyCardReview } from './react-safety-card-page';
 
 // Frame follows shell-top-nav: navigation above one centered content region.
@@ -20,15 +21,17 @@ function Shell() {
   const report = appState.daily?.report;
   const daily = route?.module === 'daily' && route.page === 'main';
   const history = route?.module === 'daily' && route.page === 'history';
-  const today = route?.module === 'today';
+  const today = route?.module === 'today' && route.page === 'main';
+  const finalize = route?.module === 'today' && route.page === 'finalize';
   const safetyCard = route?.module === 'daily' && route.page === 'safety-card';
-  const shellPage = history || today || safetyCard;
+  const shellPage = history || today || finalize || safetyCard;
   const selected = today ? 'today' : location.hash.startsWith('#settings') ? 'settings' : route?.module === 'water-level' ? 'water-level' : 'daily';
   return <WorkspaceFrame selected={selected} title={report ? `${formatDate(report.date)}${report.siteNameSnapshot ? `｜${report.siteNameSnapshot}` : ''}` : undefined} footer={daily ? <DailyReview /> : safetyCard ? <SafetyCardReview /> : undefined} addBar={daily ? <DailyAddBar /> : undefined}>
         <ConfirmationDialog />
         {daily && <DailyContext />}
         {history && <ReportHistoryList reports={appState.finalizedReports} />}
         {today && <TodayPage />}
+        {finalize && <FinalizePage />}
         {safetyCard && <SafetyCardPage />}
         <section ref={host} hidden={shellPage} aria-label="工作內容" />
   </WorkspaceFrame>;

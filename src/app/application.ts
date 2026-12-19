@@ -58,6 +58,7 @@ export function parseRoute(hash: string): AppRoute {
   if (normalized === '#daily/history') return { module: 'daily', page: 'history' };
   if (normalized === '#daily/safety-card') return { module: 'daily', page: 'safety-card' };
   if (normalized === '#today') return { module: 'today', page: 'main' };
+  if (normalized === '#today/finalize') return { module: 'today', page: 'finalize' };
   if (normalized === '#water-level') return { module: 'water-level', page: 'main' };
   if (normalized === '#water-level/settings') return { module: 'water-level', page: 'settings' };
   return { module: 'today', page: 'main' };

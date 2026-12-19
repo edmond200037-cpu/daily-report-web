@@ -28,7 +28,6 @@ export function TodayRows({ rows }: { rows: TodayRow[] }) {
       description={<Text type="supporting" style={{ color: row.locked ? 'var(--color-text-secondary)' : undefined, opacity: row.done ? 0.75 : 1 }}>{row.done ? `✓ ${row.status}` : row.status}</Text>}
       endContent={pending ? <Text style={{ color: accent(row), fontWeight: 700 }}>待處理</Text> : undefined}
       href={row.href ?? undefined}
-      onClick={row.action === 'open-preview' ? () => { appState.safetyCardReopenPreview = true; } : undefined}
       style={{ minBlockSize: '4rem', borderInlineStart: `0.125rem solid ${pending ? lineColor(row) : 'transparent'}` }} />;
   })}</List>;
 }

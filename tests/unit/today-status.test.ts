@@ -56,7 +56,7 @@ describe('今日待辦狀態', () => {
     const input = base();
     input.report.tradeSections = [trade('水電', 'complete')];
     input.visibility.safetyCard = false;
-    expect(row(input, 'finalize')).toMatchObject({ status: '尚未定稿', locked: false, done: false, href: '#daily', action: 'open-preview' });
+    expect(row(input, 'finalize')).toMatchObject({ status: '尚未定稿', locked: false, done: false, href: '#today/finalize' });
     const finalizedAt = new Date(2026, 11, 18, 17, 20).toISOString();
     input.finalized = [{ date, outputText: formatDailyReport(input.report), finalizedAt }];
     expect(row(input, 'finalize')).toMatchObject({ status: '已定稿 下午 5:20', done: true });

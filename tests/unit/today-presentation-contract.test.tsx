@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-vi.mock('../../src/app/state', () => ({ appState: { daily: { report: { date: '2026-12-18', siteId: null, siteNameSnapshot: '鑫天地', tradeSections: [] } }, workspaceSwitching: false, dateSwitching: false, accountSyncOperations: [], safetyCardReopenPreview: false } }));
+vi.mock('../../src/app/state', () => ({ appState: { daily: { report: { date: '2026-12-18', siteId: null, siteNameSnapshot: '鑫天地', tradeSections: [] } }, workspaceSwitching: false, dateSwitching: false, accountSyncOperations: [] } }));
 const { TodayPage, TodayRows } = await import('../../src/app/react-today');
 const { InternationalizationProvider } = await import('@astryxdesign/core/i18n');
 const { default: zhTW } = await import('@astryxdesign/core/locales/zh-TW.json');

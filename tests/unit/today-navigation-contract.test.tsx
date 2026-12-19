@@ -30,5 +30,6 @@ describe('今日首頁導覽契約', () => {
     expect(parseRoute('')).toEqual({ module: 'today', page: 'main' });
     expect(parseRoute('#nope')).toEqual({ module: 'today', page: 'main' });
     expect(parseRoute('#daily')).toEqual({ module: 'daily', page: 'main' });
+    expect(parseRoute('#today/finalize')).toEqual({ module: 'today', page: 'finalize' });
   });
 });

@@ -12,7 +12,6 @@ export interface TodayRow {
   locked: boolean;
   href: string | null;
   /** 點擊後要多做的事：定稿列需打開「檢查與預覽」。 */
-  action?: 'open-preview';
 }
 export interface WaterLogLike { measuredAt: string; readings: Array<{ value: string }> }
 export interface FinalizedLike { date: string; outputText: string; finalizedAt: string }
@@ -71,7 +70,7 @@ export function computeTodayStatus({ report, visibility, waterLogs, finalized, s
     const locked = !dailyDone || (visibility.safetyCard && !safetyDone);
     const current = Boolean(snapshot) && formatDailyReport(report) === snapshot!.outputText;
     rows.push({
-      key: 'finalize', title: '定稿複製', locked, done: !locked && current, href: locked ? null : '#daily', action: locked ? undefined : 'open-preview',
+      key: 'finalize', title: '定稿複製', locked, done: !locked && current, href: locked ? null : '#today/finalize',
       status: locked ? `🔒 先完成日報${visibility.safetyCard ? '與職安卡' : ''}`
         : !snapshot ? '尚未定稿' : current ? `已定稿 ${formatFinalizedTime(snapshot.finalizedAt)}` : '已改過，需重新定稿',
     });
