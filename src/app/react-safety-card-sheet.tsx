@@ -21,6 +21,14 @@ const count = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value) : 0
 /** 2027-01-15 -> 116.1.15（與職安卡輸出同格式）。 */
 const courseLabel = (date: string) => { const [y, m, d] = date.split('-').map(Number); return y ? `${y - 1911}.${m}.${d}` : date; };
 export const unobtained = (role: SafetyCardRole) => count(role.workerCount) - count(role.obtained) - role.registrations.reduce((sum, row) => sum + count(row.count), 0);
+/** 工班合計扣掉各職稱人數；負數代表職稱人數超過合計。 */
+export const unassigned = (total: number, roles: SafetyCardRole[]) => total - roles.reduce((sum, role) => sum + count(role.workerCount), 0);
+/** 摺疊列摘要：3 有 · 2 排課 · 5 未取得。 */
+export function roleSummary(role: SafetyCardRole): string {
+  const rest = unobtained(role);
+  const registered = role.registrations.reduce((sum, row) => sum + count(row.count), 0);
+  return [`${count(role.obtained)} 有`, registered ? `${registered} 排課` : '', rest < 0 ? '人數超過職稱人數' : rest ? `${rest} 未取得` : ''].filter(Boolean).join(' · ');
+}
 
 /** 工班列的職安卡狀態文字：只標在工班第一張要計人數的施工卡；整班不計人數時不顯示。 */
 function RegistrationRow({ group, role, registration, dates }: { group: SafetyCardGroup; role: SafetyCardRole; registration: SafetyCardRole['registrations'][number]; dates: string[] }) {

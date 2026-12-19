@@ -187,6 +187,23 @@ describe('職安卡整頁', () => {
     // 自動放的空職稱列不算已填。
     expect(renderPage()).toContain('未調查'); expect(copy().isDisabled).toBe(false);
   });
+  it('新增職稱前顯示尚未分配人數，新職稱人數帶入剩下的人數；多個職稱時摺疊成摘要列', () => {
+    const trade = setup();
+    trade.workerCount = '20'; fake.total = 20;
+    prepareSafetyCardGroups();
+    const group = appState.daily.report.safetyCards![0]; const role = group.safetyRoles[0];
+    appState.daily.updateSafetyRole(group.id, role.id, { title: '模板組立', workerCount: '10', obtained: '3' });
+    const registration = appState.daily.addSafetyRegistration(group.id, role.id)!;
+    appState.daily.updateSafetyRegistration(group.id, role.id, registration.id, { count: '2', date: '2027-01-15' });
+    expect(renderPage()).toContain('尚未分配 10 工');
+    controls.buttons.get('新增職稱').onClick();
+    expect(group.safetyRoles[1].workerCount).toBe('10');
+    const html = renderPage();
+    expect(html).toContain('已全部分配');
+    expect(html).toContain('3 有 · 2 排課 · 5 未取得');
+    expect(html.match(/data-safety-role="/g)).toBeNull(); // 多個職稱重新打開時全部摺疊
+    expect(html.match(/data-safety-role-row="/g)).toHaveLength(2);
+  });
   it('日報調整施工順序後，職安卡列跟著同樣順序', () => {
     setup();
     const second = createTrade('鋼筋工程', '乙廠商', 1, 'trade-2');

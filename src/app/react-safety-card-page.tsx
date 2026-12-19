@@ -4,6 +4,7 @@ import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Button } from '@astryxdesign/core/Button';
 import { Heading } from '@astryxdesign/core/Heading';
+import { Icon } from '@astryxdesign/core/Icon';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -11,7 +12,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { appState } from './state';
 import { notifyReact, useAppVersion } from './react-store';
-import { RoleRow, locked } from './react-safety-card-sheet';
+import { RoleRow, locked, roleSummary, unassigned } from './react-safety-card-sheet';
 import { isReadOnlySite } from './sync-runtime';
 import { copySafetyCard } from '../daily/views/daily-events';
 import { groupOutputTrades } from '../daily/daily-output-model';
@@ -65,11 +66,32 @@ function GroupEditor({ groupKey, title, dates }: { groupKey: string; title: stri
     void loadJobTitleSuggestions(tradeTypeId).then((rows) => { if (live) setTitles(rows); }).catch(() => undefined);
     return () => { live = false; };
   }, [tradeTypeId]);
+  // 只放 UI 狀態：同時只展開一個職稱；只有一個職稱時直接展開。
+  const [openRole, setOpenRole] = useState<string | null>(() => group?.safetyRoles.length === 1 ? group.safetyRoles[0].id : null);
+  const total = safetyCardTradeTotal(report, groupKey);
+  const rest = group ? unassigned(total, group.safetyRoles) : 0;
+  // 新增職稱時人數預設為尚未分配的工數，並直接展開。
+  const addRole = () => {
+    if (locked() || !group) return;
+    const role = appState.daily.addSafetyRole(group.id);
+    if (role && rest > 0) appState.daily.updateSafetyRole(group.id, role.id, { workerCount: String(rest) });
+    if (role) setOpenRole(role.id);
+    notifyReact();
+  };
   return <VStack gap={3} as="section" aria-label={title} data-safety-group={groupKey}>
-    <Heading level={3}>{title}　合計 {safetyCardTradeTotal(report, groupKey)} 工</Heading>
+    <Heading level={3}>{title}　合計 {total} 工</Heading>
     <Text data-safety-issue role="status" type="supporting">{groupStatus(report, groupKey)}</Text>
-    {group?.safetyRoles.map((role) => <RoleRow key={role.id} group={group} role={role} titles={titles} dates={dates} />)}
-    {group && <Button label="新增職稱" size="lg" variant="secondary" isDisabled={locked()} onClick={() => { if (locked()) return; appState.daily.addSafetyRole(group.id); notifyReact(); }} />}
+    {group && <List hasDividers>{group.safetyRoles.map((role) => {
+      const isOpen = openRole === role.id;
+      return <ListItem key={role.id} data-safety-role-row={role.id}
+        label={<Button label={`${role.title.trim() || '未填職稱'}　${role.workerCount.trim() || 0} 工`} size="lg" variant="ghost" width="100%" aria-expanded={isOpen}
+          style={{ justifyContent: 'space-between', textAlign: 'start' }}
+          endContent={<Icon icon="chevronDown" style={{ transform: isOpen ? 'rotate(180deg)' : undefined }} />}
+          onClick={() => setOpenRole(isOpen ? null : role.id)} />}
+        description={isOpen ? <RoleRow group={group} role={role} titles={titles} dates={dates} /> : roleSummary(role)} />;
+    })}</List>}
+    {group && <Text data-safety-unassigned>{rest > 0 ? `尚未分配 ${rest} 工` : rest < 0 ? `職稱人數超過合計 ${-rest} 工` : '已全部分配'}</Text>}
+    {group && <Button label="新增職稱" size="lg" variant="secondary" isDisabled={locked()} onClick={addRole} />}
   </VStack>;
 }
 
