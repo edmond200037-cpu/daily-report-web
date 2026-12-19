@@ -14,6 +14,7 @@ import { DateTimeInput } from '@astryxdesign/core/DateTimeInput';
 import { Selector } from '@astryxdesign/core/Selector';
 import { TabList, Tab } from '@astryxdesign/core/TabList';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { recalculate, changeLabel, validateLog } from '../water-level/calculator.js';
 import { formatWaterLog } from '../water-level/formatter.js';
 import { waterLogSummary } from '../water-level/controller.js';
@@ -30,6 +31,7 @@ export function WaterContent({ controller }: { controller: WaterViewController }
   const [importText, setImportText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const locked = appState.workspaceSwitching || appState.dateSwitching || isReadOnlySite();
   const readOnly = isReadOnlySite();
   const log = controller.editing;
@@ -47,10 +49,22 @@ export function WaterContent({ controller }: { controller: WaterViewController }
     void controller.handleInput({ dataset: reading ? { waterReading: field } : { waterField: field }, value } as unknown as HTMLElement).then(notifyReact);
   };
   return <VStack as="main" padding={4} gap={4} onClick={(event) => event.stopPropagation()} onInput={(event) => event.stopPropagation()} onChange={(event) => event.stopPropagation()}>
-    <Heading level={1}>水位變化</Heading><ReadOnlyNotice />
-    <Text>{appState.accountActiveSiteId ? `共用工地：${appState.accountSites.find((site) => site.id === appState.accountActiveSiteId)?.name ?? '載入中'}` : '本機量測資料'}</Text>
-    {appState.accountAuth.user && <Selector label="切換工地" size="lg" value={appState.accountActiveSiteId ?? ''} onChange={(id) => { if (id) void selectSharedSiteFromWorkspace(id); }} options={appState.accountSites.map((site) => ({ value: site.id, label: site.name }))} isDisabled={appState.workspaceSwitching} />}
-    <Button label="設定水位井位" size="lg" href="#settings/water" />
+    <VStack gap={2} as="header">
+      <Heading level={1} style={{ color: 'var(--color-info)' }}>水位變化</Heading><ReadOnlyNotice />
+      {/* 與日報同一條情境列：摘要可縮，「變更」不縮。 */}
+      <HStack gap={2} vAlign="center" hAlign="between">
+        <VStack style={{ minWidth: 0 }}><Text maxLines={2}>{appState.accountActiveSiteId ? `共用工地：${appState.accountSites.find((site) => site.id === appState.accountActiveSiteId)?.name ?? '載入中'}` : '本機量測資料'} · {controller.logs.length} 筆水位紀錄</Text></VStack>
+        <VStack style={{ flexShrink: 0 }}><Button label="變更" size="lg" variant="ghost" onClick={() => setSettingsOpen(true)} /></VStack>
+      </HStack>
+    </VStack>
+    <BottomSheet label="水位設定" isOpen={settingsOpen} onOpenChange={setSettingsOpen} height="hug" padding={4}>
+      <VStack gap={4}>
+        <Heading level={2}>水位設定</Heading>
+        {appState.accountAuth.user ? <Selector label="切換工地" size="lg" value={appState.accountActiveSiteId ?? ''} onChange={(id) => { if (id) void selectSharedSiteFromWorkspace(id); }} options={appState.accountSites.map((site) => ({ value: site.id, label: site.name }))} isDisabled={appState.workspaceSwitching} /> : <Text>本機工作區</Text>}
+        <Button label="設定水位井位" size="lg" variant="ghost" href="#settings/water" />
+        <Button label="關閉" size="lg" onClick={() => setSettingsOpen(false)} />
+      </VStack>
+    </BottomSheet>
     {!readOnly && <TabList value={controller.mode} size="lg" layout="fill" onChange={(mode) => { controller.mode = mode; notifyReact(); }} hasDivider>
       <Tab value="entry" label="輸入水位" /><Tab value="history" label="最近三天" /><Tab value="import" label="貼上匯入" />
     </TabList>}
@@ -64,8 +78,10 @@ export function WaterContent({ controller }: { controller: WaterViewController }
       {issues.map((issue) => <Text key={issue} role="status">{issue}</Text>)}
       {log.id && <Button label="取消編輯" size="lg" clickAction={() => run('cancel-edit')} />}
     </VStack>}
-    {!readOnly && controller.mode === 'entry' && (() => {
-      const save = <HStack gap={3} vAlign="center" justify="between"><Text type="supporting" maxLines={2}>{issues.length ? `${issues.length} 項待處理` : '資料齊全'}</Text><Button label="儲存量測" size="lg" variant="primary" isDisabled={locked || busy} clickAction={() => run('save-log')} /></HStack>;
+    {(() => {
+      const entry = !readOnly && controller.mode === 'entry';
+      // 與日報／職安卡底部列同排法：摘要佔剩餘寬度，按鈕不縮。
+      const save = <HStack gap={3} vAlign="center"><VStack style={{ flex: 1, minWidth: 0 }}><Text type="supporting">{entry ? issues.length ? `${issues.length} 項待處理` : '資料齊全' : `${controller.logs.length} 筆水位紀錄`}</Text></VStack><Button label="輸出" size="lg" isDisabled={busy} clickAction={() => run('toggle-output')} />{entry && <Button label="儲存量測" size="lg" variant="primary" isDisabled={locked || busy} clickAction={() => run('save-log')} />}</HStack>;
       const slot = typeof document === 'undefined' ? null : document.getElementById(FOOTER_SLOT_ID);
       return slot ? createPortal(save, slot) : save;
     })()}
@@ -78,7 +94,14 @@ export function WaterContent({ controller }: { controller: WaterViewController }
       {!controller.logs.length && <Text>尚無最近三天的水位紀錄。</Text>}
     </VStack>}
     {!readOnly && controller.mode === 'import' && <VStack gap={3}><Heading level={2}>貼上水位文字</Heading><Text>每筆量測以空白行分隔；解析井位、變化與電池資料。</Text><TextArea id="water-import-text" label="水位匯入文字" size="lg" value={importText} onChange={setImportText} rows={10} isDisabled={locked || busy} /><Button label="解析並匯入" size="lg" isDisabled={locked || busy} clickAction={() => run('parse-import')} />{controller.importFeedback.map((message, index) => <Text role="status" key={`${index}:${message}`}>{message}</Text>)}</VStack>}
-    <VStack gap={3} as="aside"><Text>{controller.logs.length} 筆水位紀錄</Text><Button label={controller.outputOpen ? '收合輸出' : '查看輸出'} size="lg" aria-expanded={controller.outputOpen} clickAction={() => run('toggle-output')} />{controller.outputOpen && <><pre style={preStyle}>{controller.preview() || '尚無水位紀錄。'}</pre><Button label="複製最近三天" size="lg" clickAction={() => run('copy-water')} /></>}</VStack>
+    <BottomSheet label="水位輸出" isOpen={controller.outputOpen} onOpenChange={(value) => { if (value !== controller.outputOpen) void run('toggle-output'); }} height="hug" padding={4}>
+      <VStack gap={4}>
+        <Heading level={2}>水位輸出</Heading>
+        <pre style={preStyle}>{controller.preview() || '尚無水位紀錄。'}</pre>
+        <Button label="複製最近三天" size="lg" variant="primary" clickAction={() => run('copy-water')} />
+        <Button label="關閉" size="lg" clickAction={() => run('toggle-output')} />
+      </VStack>
+    </BottomSheet>
   </VStack>;
 }
 export function WaterPage() {
