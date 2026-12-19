@@ -79,7 +79,7 @@ function GroupEditor({ groupKey, title, dates }: { groupKey: string; title: stri
     notifyReact();
   };
   return <VStack gap={3} as="section" aria-label={title} data-safety-group={groupKey}>
-    <Heading level={3}>{title}　合計 {total} 工</Heading>
+    <Heading level={2}>{title}　合計 {total} 工</Heading>
     <Text data-safety-issue role="status" type="supporting">{groupStatus(report, groupKey)}</Text>
     {group && <List hasDividers>{group.safetyRoles.map((role) => {
       const isOpen = openRole === role.id;
@@ -121,7 +121,7 @@ export function SafetyCardPage() {
   const closeEditor = () => setEditing(null);
   return <VStack gap={4} padding={4} as="main" aria-label="職安卡">
     <VStack gap={3} as="section" className="daily-section" aria-label="職安卡工班">
-      <Heading level={2}>職安卡</Heading>
+      <Heading level={1}>職安卡</Heading>
       {groups.length === 0 && <Text type="supporting">今日沒有需要職安卡的工班</Text>}
       <List hasDividers>
         {groups.map((group) => <ListItem key={group.key} itemKey={group.key} data-safety-group-row={group.key} isDisabled={switching}
@@ -147,7 +147,7 @@ export function SafetyCardReview() {
   const preview = formatSafetyCardReport(report);
   const switching = appState.workspaceSwitching || appState.dateSwitching;
   const uninvestigated = groups.filter((group) => groupStatus(report, group.key) === '未調查').length;
-  return <VStack paddingBlock={2} paddingInline={4}>
+  return <VStack paddingBlock={2} paddingInline={8}>
     <HStack gap={3} vAlign="center" justify="between" data-safety-review>
       <Text type="supporting" maxLines={2}>{groups.length} 個工班 · {uninvestigated ? `${uninvestigated} 個未調查` : issues.length ? `${issues.length} 個需補填` : '齊全'}</Text>
       <Button label="檢查與預覽" variant="primary" size="lg" data-daily-action="toggle-safety-preview" isDisabled={switching} onClick={() => setPreviewOpen(true)} />

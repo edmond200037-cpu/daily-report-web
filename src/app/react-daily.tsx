@@ -8,7 +8,6 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { Button } from '@astryxdesign/core/Button';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
@@ -66,7 +65,7 @@ export function DailyContext() {
   // The site is needed to finalize, so it stays on the summary row until one is chosen.
   const needsSite = !report.siteNameSnapshot;
   return <VStack gap={2} padding={4} as="header" className="daily-context">
-    <VisuallyHidden as="h1">施工日報</VisuallyHidden>
+    <Heading level={1}>施工日報</Heading>
     <ReadOnlyNotice />
     <HStack gap={2} vAlign="center" hAlign="between">
       {/* The summary text shrinks and truncates; the button never does. */}
@@ -98,8 +97,8 @@ export function DailyReview() {
   const locked = appState.workspaceSwitching || appState.dateSwitching;
   const unavailable = Boolean(drafts.length || appState.contactEditor);
   const changeOpen = (value: boolean) => { if (value) finalFocusRef.current = null; setOpen(value); };
-  return <VStack paddingBlock={2} paddingInline={4}>
-    <HStack gap={3} vAlign="center">
+  return <VStack paddingBlock={2} paddingInline={8}>
+    <HStack gap={3} vAlign="center" justify="between">
       <Text type="supporting" maxLines={2}>{report.tradeSections.length} 筆施工 · {report.tradeSections.reduce((sum, trade) => sum + (!trade.noWorkerCount && validateWorkerCount(trade.workerCount) ? Number(trade.workerCount) : 0), 0)} 人 · {report.contacts.length} 筆聯絡 · {unavailable ? `尚有 ${drafts.length + Number(Boolean(appState.contactEditor))} 筆需補填` : complete ? '齊全' : '尚無施工紀錄'}</Text>
       <Button label="檢查與預覽" variant="primary" size="lg" data-daily-action="toggle-preview" isDisabled={locked} onClick={() => changeOpen(true)} />
     </HStack>
