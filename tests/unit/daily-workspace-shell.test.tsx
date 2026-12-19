@@ -4,21 +4,20 @@ import { WorkspaceFrame, ReportHistoryList } from '../../src/app/react-presentat
 import { createDailyDraft, type FinalizedDailyReport } from '../../src/domain/daily';
 
 describe('React 日報共用工作區骨架', () => {
-  it('三入口共用導覽，保留 hash 入口並標示目前入口', () => {
+  it('非首頁共用「← 今日」導覽，沒有頁籤', () => {
     const html = renderToStaticMarkup(<WorkspaceFrame selected="daily"><p>日報內容</p></WorkspaceFrame>);
-    expect(html).toContain('href="#daily"');
-    expect(html).toContain('href="#water-level"');
-    expect(html).toContain('href="#settings"');
-    expect(html).toContain('施工日報');
-    expect(html).toContain('水位變化');
+    expect(html).toContain('href="#today"');
+    expect(html).toContain('← 今日');
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('href="#water-level"');
     expect(html).toContain('日報內容');
     expect(html).toContain('astryx-app-shell');
     expect(html).toContain('role="main"');
   });
-  it('空歷史保留返回入口與七天保留說明', () => {
+  it('空歷史保留今日入口與七天保留說明', () => {
     const html = renderToStaticMarkup(<WorkspaceFrame selected="daily"><ReportHistoryList reports={[]} /></WorkspaceFrame>);
     expect(html).toContain('近 7 天尚無已定稿日報。');
-    expect(html).toContain('返回日報');
+    expect(html).toContain('← 今日');
     expect(html).toContain('超過期限會自動清除');
   });
   it('歷史使用資料列且以文字節點跳脫工地與已定稿文字', () => {

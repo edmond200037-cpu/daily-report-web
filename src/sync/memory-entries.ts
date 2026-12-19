@@ -1,7 +1,7 @@
 import type { MemorySnapshotPayload } from '../data/memory-partition';
 
 export const MEMORY_STORE_KINDS = {
-  sites: 'site', trade_types: 'trade', trade_vendors: 'vendor', trade_tasks: 'task',
+  sites: 'site', trade_types: 'trade', trade_vendors: 'vendor', trade_tasks: 'task', trade_job_titles: 'job-title',
   location_memories: 'location', material_types: 'material-type', material_memory_items: 'material-item',
 } as const;
 export type MemoryEntryKind = typeof MEMORY_STORE_KINDS[keyof typeof MEMORY_STORE_KINDS] | 'template';
@@ -25,7 +25,7 @@ export function snapshotMemoryEntries(snapshot: MemorySnapshotPayload): MemoryEn
   for (const [store, kind] of entries) for (const raw of snapshot.stores[store] ?? []) {
     const row = asRecord(raw);
     if (typeof row.id !== 'string') continue;
-    const parent_id = kind === 'vendor' || kind === 'task' ? String(row.tradeTypeId ?? '') || null
+    const parent_id = kind === 'vendor' || kind === 'task' || kind === 'job-title' ? String(row.tradeTypeId ?? '') || null
       : kind === 'material-item' ? String(row.materialTypeId ?? '') || null : null;
     const normalized_name = kind === 'material-item'
       ? `${row.fieldType ?? ''}:${row.normalizedValue ?? ''}` : String(row.normalizedName ?? '');

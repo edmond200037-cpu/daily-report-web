@@ -14,14 +14,14 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { appState } from './state';
+import { useAppVersion } from './react-store';
 import { activeDailyEditorDialog, automaticDateNotice, switchDailyDate } from './workspace-events';
 import { selectSharedSiteFromWorkspace } from '../account/account-controller';
 import { selectDailySite } from '../daily/views/daily-entry';
-import { focusTrade, copySafetyCard, copyDaily, finalizeDaily } from '../daily/views/daily-events';
+import { focusTrade, copyDaily, finalizeDaily } from '../daily/views/daily-events';
 import { isReadOnlySite } from './sync-runtime';
 import { ReadOnlyNotice } from './react-read-only';
 import { formatDailyReport } from '../daily/daily-formatter';
-import { formatSafetyCardReport, safetyCardIssues } from '../daily/safety-card-formatter';
 import { validateTrade, validateWorkerCount } from '../daily/daily-validator';
 import { formatDate } from '../format/date-format';
 import { dailySyncLabel } from '../daily/views/daily-view';
@@ -89,6 +89,7 @@ export function DailyContext() {
 }
 
 export function DailyReview() {
+  useAppVersion();
   const [open, setOpen] = useState(false);
   const finalFocusRef = useRef<HTMLElement | null>(null);
   const report = appState.daily.report;
@@ -96,12 +97,10 @@ export function DailyReview() {
   const complete = report.tradeSections.length - drafts.length;
   const locked = appState.workspaceSwitching || appState.dateSwitching;
   const unavailable = Boolean(drafts.length || appState.contactEditor);
-  const safetyIssues = safetyCardIssues(report);
-  const safetyPreview = formatSafetyCardReport(report);
   const changeOpen = (value: boolean) => { if (value) finalFocusRef.current = null; setOpen(value); };
   return <VStack paddingBlock={2} paddingInline={4}>
     <HStack gap={3} vAlign="center">
-      <Text type="supporting" maxLines={2}>{report.tradeSections.length} 筆施工 · {report.tradeSections.reduce((sum, trade) => sum + (validateWorkerCount(trade.workerCount) ? Number(trade.workerCount) : 0), 0)} 人 · {report.contacts.length} 筆聯絡 · {unavailable ? `尚有 ${drafts.length + Number(Boolean(appState.contactEditor))} 筆需補填` : complete ? '齊全' : '尚無施工紀錄'}</Text>
+      <Text type="supporting" maxLines={2}>{report.tradeSections.length} 筆施工 · {report.tradeSections.reduce((sum, trade) => sum + (!trade.noWorkerCount && validateWorkerCount(trade.workerCount) ? Number(trade.workerCount) : 0), 0)} 人 · {report.contacts.length} 筆聯絡 · {unavailable ? `尚有 ${drafts.length + Number(Boolean(appState.contactEditor))} 筆需補填` : complete ? '齊全' : '尚無施工紀錄'}</Text>
       <Button label="檢查與預覽" variant="primary" size="lg" data-daily-action="toggle-preview" isDisabled={locked} onClick={() => changeOpen(true)} />
     </HStack>
     <BottomSheet label="檢查與預覽" isOpen={open} onOpenChange={changeOpen} finalFocusRef={finalFocusRef} height="hug" padding={0}>
@@ -116,21 +115,9 @@ export function DailyReview() {
         {duplicateVendorTradeIds(report).size > 0 && <Text>同一工種存在重複廠商施工卡；預覽保留原內容，但不能定稿。</Text>}
         {groupOutputTrades(report, false).some((group) => new Set(group.sections.map((trade) => trade.tradeNameSnapshot.trim())).size > 1) && <Text>同一工種的名稱快照不一致；預覽採最前施工卡名稱。</Text>}
         <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{formatDailyReport(report) || '填寫施工紀錄後，這裡會顯示日報預覽。'}</pre>
-        <Heading level={3}>職安卡</Heading>
-        <List hasDividers>{safetyIssues.map((issue) => {
-          const trade = report.tradeSections.find((entry) => entry.id === issue.tradeId)!;
-          return <ListItem key={trade.id} label={`${trade.tradeNameSnapshot}｜${trade.vendorNameSnapshot}`}
-            description={issue.message}
-            endContent={!isReadOnlySite() && <Button label="填寫" data-daily-action="fix-entry" data-id={trade.id} data-field="safetyCardHolders" size="lg" isDisabled={locked || isReadOnlySite()} clickAction={async () => {
-              finalFocusRef.current = await focusTrade(trade.id, 'safetyCardHolders');
-              changeOpen(false);
-            }} />} />;
-        })}</List>
-        <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{safetyPreview || '尚無職安卡資料'}</pre>
         <Button label="查看近 7 天" href="#daily/history" size="lg" />
       </VStack></LayoutContent>} footer={<LayoutFooter hasDivider padding={4} label="預覽固定操作"><VStack gap={2}>
         <Button label="複製日報文字" size="lg" isDisabled={unavailable || !complete || locked} clickAction={() => copyDaily()} data-daily-action="copy" />
-        <Button label="複製職安卡" size="lg" isDisabled={!safetyPreview || safetyIssues.some((issue) => issue.kind === 'invalid') || locked} clickAction={() => copySafetyCard()} data-daily-action="copy-safety-card" />
         {!isReadOnlySite() && <Button label="定稿並複製（草稿保留）" size="lg" variant="primary" data-daily-action="finalize" isDisabled={unavailable || !complete || locked || isReadOnlySite()}
           clickAction={() => finalizeDaily()} />}
         <output className="daily-output__feedback">{appState.dailyCopyFeedback}</output>

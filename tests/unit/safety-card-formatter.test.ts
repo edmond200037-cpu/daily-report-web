@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { createDailyDraft, createTrade, createWorkItem, type TradeSection } from '../../src/domain/daily';
-import { effectiveSafetyCardWorkIds, formatSafetyCardReport, safetyCardIssues } from '../../src/daily/safety-card-formatter';
+import { createDailyDraft, createTrade, createWorkItem, type DailyReportV3, type SafetyCardGroup, type SafetyCardRole, type TradeSection } from '../../src/domain/daily';
+import { findSafetyCardGroup, formatSafetyCardReport, safetyCardGroupIssues, safetyCardTradeTotal } from '../../src/daily/safety-card-formatter';
+import { tradeGroupKey } from '../../src/daily/daily-output-model';
 import { DailyController } from '../../src/daily/daily-controller';
 import { refreshCompleteness } from '../../src/daily/input-workflow';
-import { validateDailyForFinalization } from '../../src/daily/daily-validator';
+import { validateDailyForFinalization, validateTrade } from '../../src/daily/daily-validator';
 import { formatDailyReport } from '../../src/daily/daily-formatter';
 import { loadDailyDraft } from '../../src/data/daily-repository';
 import { buildFieldMutations } from '../../src/sync/field-mutations';
@@ -12,17 +13,24 @@ import { assertRenderablePayload } from '../../src/sync/payload-safety';
 
 vi.mock('../../src/sync/context', () => ({ loadActiveSharedScope: async () => null }));
 
-const trade = (name: string, tasks: string[], workers: string, holders?: string): TradeSection => ({
-  ...createTrade(name, crypto.randomUUID(), 0),
-  workerCount: workers,
-  ...(holders === undefined ? {} : { safetyCardHolders: holders }),
-  workItems: tasks.map((text, index) => ({ ...createWorkItem(index), taskTextSnapshot: text })),
+const trade = (name: string, workers: string | null, tradeTypeId: string | null = name, task = '施作'): TradeSection => ({
+  ...createTrade(name, `${name}廠`, 0, tradeTypeId, null),
+  workerCount: workers ?? '',
+  ...(workers === null ? { noWorkerCount: true } : {}),
+  workItems: [{ ...createWorkItem(0), taskTextSnapshot: task }],
   status: 'complete',
 });
-const report = (...trades: TradeSection[]) => ({
+const role = (title: string, workerCount: string, obtained: string, registrations: Array<[string, string]> = [], sortOrder = 0): SafetyCardRole => ({
+  id: crypto.randomUUID(), jobTitleId: null, title, workerCount, obtained,
+  registrations: registrations.map(([date, count]) => ({ id: crypto.randomUUID(), date, count })), sortOrder, createdAt: '', updatedAt: '',
+});
+const card = (name: string, roles: SafetyCardRole[], tradeTypeId: string | null = name): SafetyCardGroup => ({ id: tradeTypeId ?? crypto.randomUUID(), tradeTypeId, tradeNameSnapshot: name, safetyRoles: roles, sortOrder: 0, createdAt: '', updatedAt: '' });
+const report = (trades: TradeSection[], cards: SafetyCardGroup[] = []): DailyReportV3 => ({
   ...createDailyDraft(null, '測試工地', '2026-12-08'),
   tradeSections: trades.map((section, index) => ({ ...section, sortOrder: index })),
+  safetyCards: cards,
 });
+const issueMessages = (draft: DailyReportV3) => safetyCardGroupIssues(draft).map((issue) => issue.message);
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
@@ -30,200 +38,87 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('職安卡輸出', () => {
-  it('依 sortOrder 選第一個有文字工項，空工項略過且不改資料', () => {
-    const section = trade('模板', ['後項', ' ', '首項'], '3', '1');
-    section.workItems.forEach((work, index) => { work.sortOrder = 2 - index; });
-    const before = structuredClone(section);
-    expect(effectiveSafetyCardWorkIds(section)).toEqual([section.workItems[2].id]);
-    expect(section).toEqual(before);
-    section.workItems = [];
-    expect(effectiveSafetyCardWorkIds(section)).toEqual([]);
+describe('職安卡工班輸出', () => {
+  it('標題、工班名稱規則與全形冒號', () => {
+    const draft = report([trade('鋼筋工程', '2'), trade('雜工工程', '1'), trade('水電工班', '3'), trade('泥作', '4')], [
+      card('鋼筋工程', [role('鋼筋工', '2', '2')]), card('雜工工程', [role('粗工', '1', '0')]),
+      card('水電工班', [role('水電工', '3', '3')]), card('泥作', [role('泥作工', '4', '1')]),
+    ]);
+    expect(formatSafetyCardReport(draft)).toBe('測試工地：12/08(二)\n職安卡：\n\n鋼筋工班：鋼筋工(2工-皆取得)。\n\n雜工：粗工(1工-未取得)。\n\n水電工班：水電工(3工-皆取得)。\n\n泥作工班：泥作工(4工-1工已取得、3工未取得)。');
+    expect(formatSafetyCardReport({ ...draft, siteNameSnapshot: ' ' }).startsWith('職安卡：\n\n')).toBe(true);
   });
-  it.each([
-    [[], '組模'],
-    [[0], '組模'],
-    [[0, 1], '組模、拆模'],
-    [[0, 2], '組模'],
-  ])('依勾選 %j 篩選工項，未勾時預設第一項且文字去重', (checked, tasks) => {
-    const section = trade('模板', [' 組模 ', '拆模', '組模'], '3', '1');
-    section.workItems.forEach((work, index) => { if (checked.includes(index)) work.safetyCard = true; });
-    const draft = report(section); const before = structuredClone(draft);
-    expect(formatSafetyCardReport(draft)).toBe(`測試工地:12/08(二)\n職安卡:\n\n模板工班:\n${tasks}(3工-1工已取得、2工未取得)。`);
+
+  it('同工種多張施工卡人數合計，職稱依 sortOrder 並以、相接', () => {
+    const draft = report([trade('模板', '3'), trade('模板', '2')], [card('模板', [role('拆模', '2', '0', [], 1), role('組模', '3', '3', [], 0)])]);
+    expect(safetyCardTradeTotal(draft, tradeGroupKey(draft.tradeSections[0]))).toBe(5);
+    expect(formatSafetyCardReport(draft)).toContain('模板工班：組模(3工-皆取得)、拆模(2工-未取得)。');
+  });
+
+  it('不計人數的卡不算工班人數；整個工班都不計人數則不列入', () => {
+    const draft = report([trade('模板', '3'), trade('模板', null), trade('機具', null)], [card('模板', [role('組模', '3', '3')])]);
+    expect(safetyCardTradeTotal(draft, tradeGroupKey(draft.tradeSections[0]))).toBe(3);
+    expect(safetyCardGroupIssues(draft)).toEqual([]);
+    expect(formatSafetyCardReport(draft)).not.toContain('機具');
+  });
+
+  it('報名日期轉民國年且月日不補 0；全部同日為「皆已報名」', () => {
+    const draft = report([trade('水電', '5')], [card('水電', [role('水電工', '5', '0', [['2027-01-05', '5']])])]);
+    expect(formatSafetyCardReport(draft)).toContain('水電工(5工-皆已報名116.1.5課程)');
+  });
+
+  it('沒有 tradeTypeId 時以 normalizeName 比對工班', () => {
+    const section = trade(' 雜工 ', '2', null);
+    const draft = report([section], [card('雜工', [role('粗工', '2', '1')], null)]);
+    expect(findSafetyCardGroup(draft, section)).toBe(draft.safetyCards![0]);
+    expect(safetyCardGroupIssues(draft)).toEqual([]);
+  });
+
+  it('draft 工班不輸出，沒有資料回傳空字串', () => {
+    const section = trade('模板', '2'); section.status = 'draft';
+    expect(formatSafetyCardReport(report([section]))).toBe('');
+    expect(formatSafetyCardReport(report([]))).toBe('');
+  });
+
+  it('輸出不修改資料', () => {
+    const draft = report([trade('模板', '3')], [card('模板', [role('組模', '3', '1')])]); const before = structuredClone(draft);
+    formatSafetyCardReport(draft); safetyCardGroupIssues(draft);
     expect(draft).toEqual(before);
-    section.workItems.forEach((work) => { work.safetyCard = false; });
-    expect(formatSafetyCardReport(draft)).toContain('組模(3工-1工已取得、2工未取得)。');
-  });
-
-  it('勾選空文字工項時不回退輸出未勾工項', () => {
-    const section = trade('模板', [' ', '拆模'], '3', '1');
-    section.workItems[0].safetyCard = true;
-    expect(formatSafetyCardReport(report(section))).toBe('');
-  });
-  it('逐字輸出三工班範例，工地名稱去空白且日期與標點符合格式', () => {
-    const draft = {
-      ...report(
-        trade('模板', ['模板組立'], '54', '36'),
-        trade('水電', ['水電'], '9', '4'),
-        trade('雜工', ['粗工'], '2', '0'),
-      ),
-      siteNameSnapshot: ' 鑫天地六期 ',
-      date: '2026-12-09',
-    };
-    expect(formatSafetyCardReport(draft)).toBe(`鑫天地六期:12/09(三)
-職安卡:
-
-模板工班:
-模板組立(54工-36工已取得、18工未取得)。
-
-水電工班:
-水電(9工-4工已取得、5工未取得)。
-
-雜工:
-粗工(2工-2工未取得)。`);
-  });
-
-  it('工地名稱空白時省略工地與日期行', () => {
-    const draft = { ...report(trade('泥作', ['貼磚'], '2', '2')), siteNameSnapshot: '  ' };
-    expect(formatSafetyCardReport(draft)).toBe('職安卡:\n\n泥作工班:\n貼磚(2工-2工已取得)。');
-  });
-
-  it('逐字輸出七工班使用者範例，同一條目的組模與拆模合成一行', () => {
-    const draft = report(
-      trade('泥作', ['地磚貼飾'], '7', '3'), trade('泥作', ['室內打底粉光'], '5', '5'),
-      trade('石材', ['石材安裝'], '10', '8'), trade('石材', ['石材打矽利康'], '2', '2'),
-      trade('油漆', ['批土油漆'], '6', '6'), trade('欄杆鐵件', ['欄杆安裝'], '3', '3'),
-      trade('防水', ['防水施作'], '2', '2'), trade('樓梯扶手', ['扶手安裝'], '4', '0'),
-      trade('模板', ['組模', '拆模'], '3', '3'),
-    );
-    draft.tradeSections.at(-1)!.workItems.forEach((work) => { work.safetyCard = true; });
-    expect(formatSafetyCardReport(draft)).toBe(`測試工地:12/08(二)
-職安卡:
-
-泥作工班:
-地磚貼飾(7工-3工已取得、4工未取得)。
-室內打底粉光(5工-5工已取得)。
-
-石材工班:
-石材安裝(10工-8工已取得、2工未取得)。
-石材打矽利康(2工-2工已取得)。
-
-油漆工班:
-批土油漆(6工-6工已取得)。
-
-欄杆鐵件工班:
-欄杆安裝(3工-3工已取得)。
-
-防水工班:
-防水施作(2工-2工已取得)。
-
-樓梯扶手工班:
-扶手安裝(4工-4工未取得)。
-
-模板工班:
-組模、拆模(3工-3工已取得)。`);
-    expect(safetyCardIssues(draft)).toEqual([]);
-  });
-
-  it('逐字輸出第二份範例，雜工標題不加工班', () => {
-    expect(formatSafetyCardReport(report(
-      trade('鋼筋', ['鋼筋綁紮'], '70', '20'), trade('弱電', ['人臉辨識'], '2', '0'),
-      trade('水電', ['水電'], '5', '0'), trade('雜工', ['打石'], '2', '0'), trade('雜工', ['粗工'], '3', '1'),
-    ))).toBe(`測試工地:12/08(二)
-職安卡:
-
-鋼筋工班:
-鋼筋綁紮(70工-20工已取得、50工未取得)。
-
-弱電工班:
-人臉辨識(2工-2工未取得)。
-
-水電工班:
-水電(5工-5工未取得)。
-
-雜工:
-打石(2工-2工未取得)。
-粗工(3工-1工已取得、2工未取得)。`);
-  });
-
-  it('工種 trim，既有工班不重複加字，工項 trim 去空去重且不帶樓層位置備註', () => {
-    const section = trade(' 鋼筋工班 ', [' 綁紮 ', '', '綁紮', ' 安裝 '], '3', '1');
-    section.workItems[0] = { ...section.workItems[0], startFloorRaw: '3F', startFloorNormalized: '3F', locationTextSnapshot: 'A區', note: '上午' };
-    section.workItems[2] = { ...section.workItems[2], startFloorRaw: '4F', startFloorNormalized: '4F' };
-    const draft = report(section); const before = structuredClone(draft);
-    expect(formatSafetyCardReport(draft)).toBe('測試工地:12/08(二)\n職安卡:\n\n鋼筋工班:\n綁紮(3工-1工已取得、2工未取得)。');
-    expect(draft).toEqual(before);
-  });
-
-  it('工種名稱的「工程」換成「工班」，雜工工程只寫雜工', () => {
-    expect(formatSafetyCardReport(report(trade('鋼筋工程', ['綁紮'], '2', '2')))).toBe('測試工地:12/08(二)\n職安卡:\n\n鋼筋工班:\n綁紮(2工-2工已取得)。');
-    expect(formatSafetyCardReport(report(trade('雜工工程', ['清潔'], '2', '0')))).toBe('測試工地:12/08(二)\n職安卡:\n\n雜工:\n清潔(2工-2工未取得)。');
-  });
-
-  it('依分組模型排序、省略無效項與空工班且不編號', () => {
-    const draft = report(
-      trade('泥作', ['未調查'], '2'), trade('石材', ['非法'], '2', '3'),
-      trade('泥作', ['後項'], '2', '2'), trade('泥作', ['前項'], '2', '0'),
-      trade('泥作', ['  '], '2', '1'),
-    );
-    draft.tradeSections[3].sortOrder = -1;
-    expect(formatSafetyCardReport(draft)).toBe('測試工地:12/08(二)\n職安卡:\n\n泥作工班:\n前項(2工-2工未取得)。\n後項(2工-2工已取得)。');
-  });
-
-  it('draft 不輸出且不列問題，全空回傳空字串', () => {
-    const section = trade('泥作', ['貼磚'], '2', '3'); section.status = 'draft';
-    expect(formatSafetyCardReport(report(section))).toBe('');
-    expect(safetyCardIssues(report(section))).toEqual([]);
-    expect(formatSafetyCardReport(report())).toBe('');
-    expect(formatSafetyCardReport(report(trade('泥作', [], '2', '1')))).toBe('');
   });
 });
 
-describe('職安卡調查問題', () => {
-  it.each([undefined, '', '  '])('缺欄位或空白 %s 是未調查且省略', (value) => {
-    const section = trade('泥作', ['貼磚'], '2', value); const draft = report(section);
-    expect(safetyCardIssues(draft)).toEqual([{ tradeId: section.id, kind: 'missing', message: '未調查' }]);
+describe('職安卡驗證訊息', () => {
+  const one = (r: SafetyCardRole[], workers = '3') => report([trade('模板', workers)], [card('模板', r)]);
+  it('尚無 group 或沒有職稱列是未調查', () => {
+    expect(safetyCardGroupIssues(report([trade('模板', '3')]))).toEqual([{ groupKey: 'id:模板', tradeName: '模板', kind: 'missing', message: '未調查' }]);
+    expect(issueMessages(one([]))).toEqual(['未調查']);
+  });
+  it.each([
+    ['職稱空白', role(' ', '3', '0')],
+    ['人數非正整數', role('組模', '0', '0')],
+    ['已取得非整數', role('組模', '3', '1.5')],
+    ['報名人數非整數', role('組模', '3', '0', [['2027-01-15', '-1']])],
+    ['報名日期空白', role('組模', '3', '0', [[' ', '1']])],
+  ])('%s 是資料不完整', (_name, value) => {
+    const draft = one([value]);
+    expect(safetyCardGroupIssues(draft)).toEqual([expect.objectContaining({ kind: 'invalid', message: '職安卡資料不完整' })]);
     expect(formatSafetyCardReport(draft)).toBe('');
   });
-
-  it.each(['-1', '1.5', '01', '+1', '1e0', 'abc', '１', ' 1 ', 'Infinity'])('非 0 或正整數 %s 是 invalid 且省略', (value) => {
-    const section = trade('泥作', ['貼磚'], '2', value); const draft = report(section);
-    expect(safetyCardIssues(draft)).toEqual([{ tradeId: section.id, kind: 'invalid', message: '職安卡取得人數只能輸入 0 或正整數。' }]);
-    expect(formatSafetyCardReport(draft)).toBe('');
+  it('已取得加已報名超過職稱人數', () => {
+    expect(issueMessages(one([role('組模', '3', '2', [['2027-01-15', '2']])]))).toEqual(['職安卡人數超過職稱人數']);
   });
-
-  it.each(['3', '9007199254740993'])('超過人數 %s 是 invalid 且省略', (value) => {
-    const section = trade('泥作', ['貼磚'], '2', value); const draft = report(section);
-    expect(safetyCardIssues(draft)).toEqual([{ tradeId: section.id, kind: 'invalid', message: '職安卡取得人數不可超過施工人數。' }]);
-    expect(formatSafetyCardReport(draft)).toBe('');
+  it('職稱合計不等於工班人數', () => {
+    expect(issueMessages(one([role('組模', '2', '0')]))).toEqual(['人數不符：職稱合計 2 工，工班 3 工']);
+  });
+  it('noWorkerCount 的卡不驗證人數', () => {
+    const section = trade('機具', null);
+    expect(validateTrade(section)).toEqual([]);
+    expect(validateTrade({ ...section, noWorkerCount: false })).toEqual([{ field: 'workerCount', message: '請輸入施工人數。' }]);
   });
 });
 
 describe('職安卡更新、保存與同步契約', () => {
-  it('工項切換保存並可取消，維持文字、完整性與日報輸出，欄位 mutation 指向父工種', async () => {
-    const controller = new DailyController(report(trade('模板', ['組模', '拆模'], '3', '1')));
-    const section = controller.report.tradeSections[0]; const work = section.workItems[0];
-    const before = structuredClone(controller.report); const dailyText = formatDailyReport(controller.report);
-    expect(controller.updateWorkItemSafetyCard(section.id, work.id, false)).toBe(false);
-    expect(controller.updateWorkItemSafetyCard('missing', work.id, true)).toBe(false);
-    expect(controller.updateWorkItemSafetyCard(section.id, 'missing', true)).toBe(false);
-    expect(controller.updateWorkItemSafetyCard(section.id, work.id, true)).toBe(true);
-    expect(controller.updateWorkItemSafetyCard(section.id, work.id, true)).toBe(false);
-    expect(buildFieldMutations('daily', { ...before }, { ...controller.report })).toEqual([
-      { op: 'set', collection: 'workItems', parentId: section.id, id: work.id, field: 'safetyCard', value: true },
-    ]);
-    expect(formatDailyReport(controller.report)).toBe(dailyText);
-    expect(work.taskTextSnapshot).toBe('組模'); expect(section.status).toBe('complete');
-    expect(validateDailyForFinalization(controller.report)).toEqual([]);
-    await controller.flush();
-    expect((await loadDailyDraft())?.tradeSections[0].workItems[0].safetyCard).toBe(true);
-    expect(controller.updateWorkItemSafetyCard(section.id, work.id, false)).toBe(true);
-    await controller.flush();
-    expect((await loadDailyDraft())?.tradeSections[0].workItems[0].safetyCard).toBe(false);
-    expect(formatSafetyCardReport(controller.report)).toContain('組模(3工-');
-  });
   it.each(['1', '', '不合法', '3'])('修改為 %s 不影響完整性、日報文字或定稿檢查', async (value) => {
-    const controller = new DailyController(report(trade('泥作', ['貼磚'], '2')));
+    const controller = new DailyController(report([trade('泥作', '2')]));
     const section = controller.report.tradeSections[0];
     const before = formatDailyReport(controller.report);
     expect(controller.updateSafetyCardHolders(section.id, value)).toBe(true);
@@ -240,7 +135,7 @@ describe('職安卡更新、保存與同步契約', () => {
   });
 
   it('經 controller 保存後重新載入保留調查欄位與完成狀態', async () => {
-    const controller = new DailyController(report(trade('泥作', ['貼磚'], '2')));
+    const controller = new DailyController(report([trade('泥作', '2')]));
     controller.updateSafetyCardHolders(controller.report.tradeSections[0].id, '1');
     await controller.flush();
     const loaded = await loadDailyDraft();
@@ -248,7 +143,7 @@ describe('職安卡更新、保存與同步契約', () => {
   });
 
   it('新增或修改欄位產生 tradeSections 的 set mutation', () => {
-    const before = report(trade('泥作', ['貼磚'], '2'));
+    const before = report([trade('泥作', '2')]);
     const after = structuredClone(before); after.tradeSections[0].safetyCardHolders = '1';
     expect(buildFieldMutations('daily', { ...before }, { ...after })).toEqual([
       { op: 'set', collection: 'tradeSections', id: before.tradeSections[0].id, field: 'safetyCardHolders', value: '1' },

@@ -8,3 +8,9 @@ html { scrollbar-gutter: stable; }
     max-block-size: max(var(--_layer-keyboard-max-block-size, 100vh), 7.5rem) !important;
   }
 }
+
+/* 日報清單列的重排握把預設 28px；觸控目標至少 44px。 */
+[data-daily-section] > .astryx-list [data-astryx-list-reorder] {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}

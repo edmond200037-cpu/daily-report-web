@@ -2,8 +2,8 @@ import { repairLegacyData } from './legacy-repair.js';
 const DB_NAME = 'construction-daily-report';
 // 日報草稿與水位模組必須使用同一個資料庫版本；若以較低版本開啟，
 // 已升級的瀏覽器會直接回傳 VersionError，造成水位頁初始化失敗。
-export const DB_VERSION = 18;
-export const STORES = ['sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'location_memories', 'material_types', 'material_memory_items', 'material_memories', 'supplier_memories', 'floor_options', 'daily_reports', 'daily_memory_commits', 'app_settings', 'live_report_draft', 'water_level_points', 'water_level_logs', 'water_level_readings', 'debug_logs', 'reports', 'drafts', 'vendor_tasks', 'materials', 'material_specifications', 'special_categories', 'special_templates', 'special_template_variables', 'migration_metadata', 'shared_context', 'sync_outbox', 'sync_cursors', 'sync_conflicts', 'sync_recovery_backups', 'draft_partitions', 'memory_partitions', 'memory_entry_versions', 'water_partitions', 'memory_application_events'];
+export const DB_VERSION = 19;
+export const STORES = ['sites', 'trade_types', 'trade_vendors', 'trade_tasks', 'trade_job_titles', 'location_memories', 'material_types', 'material_memory_items', 'material_memories', 'supplier_memories', 'floor_options', 'daily_reports', 'daily_memory_commits', 'app_settings', 'live_report_draft', 'water_level_points', 'water_level_logs', 'water_level_readings', 'debug_logs', 'reports', 'drafts', 'vendor_tasks', 'materials', 'material_specifications', 'special_categories', 'special_templates', 'special_template_variables', 'migration_metadata', 'shared_context', 'sync_outbox', 'sync_cursors', 'sync_conflicts', 'sync_recovery_backups', 'draft_partitions', 'memory_partitions', 'memory_entry_versions', 'water_partitions', 'memory_application_events'];
 
 export function openDatabase() {
   return new Promise((resolve, reject) => {

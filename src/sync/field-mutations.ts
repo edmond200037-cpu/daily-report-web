@@ -9,12 +9,20 @@ export type FieldMutation =
   | { op: 'delete'; collection: string; id: string; parentId?: string }
   | { op: 'order'; collection: string; ids: string[]; parentId?: string };
 
-const ignored = new Set(['id', 'createdAt', 'updatedAt', 'change']);
+// invalid* 是損壞資料的本機備份欄位，只留在本機；送上雲會被 RPC 白名單拒絕而卡住同步。
+const ignored = new Set(['id', 'createdAt', 'updatedAt', 'change', 'invalidSafetyCards', 'invalidSafetyRoles', 'invalidRegistrations']);
+function withoutLocalOnly(row: Record<string, unknown>): Record<string, unknown> {
+  const copy = structuredClone(row);
+  delete copy.invalidSafetyRoles;
+  for (const role of records(copy.safetyRoles)) delete role.invalidRegistrations;
+  delete copy.invalidRegistrations;
+  return copy;
+}
 const collections: Record<string, string[]> = {
-  daily: ['tradeSections', 'standaloneMaterialEntries', 'supplies', 'contacts', 'specialItems'],
+  daily: ['tradeSections', 'standaloneMaterialEntries', 'supplies', 'contacts', 'specialItems', 'safetyCards'],
   water: ['points', 'logs'],
 };
-const nested: Record<string, string[]> = { tradeSections: ['workItems'], logs: ['readings'] };
+const nested: Record<string, string[]> = { tradeSections: ['workItems'], safetyCards: ['safetyRoles'], logs: ['readings'] };
 const stableId = (row: Record<string, unknown>, collection: string): string =>
   String(collection === 'readings' ? row.pointId : row.id);
 
@@ -25,7 +33,8 @@ function diffCollection(before: Record<string, unknown>[], after: Record<string,
   const next = new Map(after.map((row) => [stableId(row, collection), row]));
   for (const [id, row] of next) {
     const old = previous.get(id);
-    if (!old) { output.push({ op: 'upsert', collection, id, value: structuredClone(row), ...(parentId ? { parentId } : {}) }); continue; }
+    if (!old) { output.push({ op: 'upsert', collection, id, value: withoutLocalOnly(row), ...(parentId ? { parentId } : {}) }); continue; }
+    // shortcut: a removed key emits no mutation (merge restores the old value), so UI must write false/''/[] instead of `delete`; emitting null here would be rejected by audit_assert_changes for boolean/array/legacy fields.
     for (const [field, value] of Object.entries(row)) {
       if (ignored.has(field) || nested[collection]?.includes(field) || JSON.stringify(old[field]) === JSON.stringify(value)) continue;
       output.push({ op: 'set', collection, id, field, value: structuredClone(value), ...(parentId ? { parentId } : {}) });
@@ -69,7 +78,8 @@ export function conflictingFieldMutations(local: FieldMutation[], incoming: Fiel
 
 function findCollection(root: Record<string, unknown>, collection: string, parentId?: string): Record<string, unknown>[] {
   if (collection === '$document') return [];
-  const top = collection === 'workItems' ? 'tradeSections' : collection === 'readings' ? 'logs' : collection;
+  const top = collection === 'workItems' ? 'tradeSections' : collection === 'safetyRoles' ? 'safetyCards' : collection === 'readings' ? 'logs' : collection;
+  root[top] ??= []; // older snapshots lack newer collections (e.g. safetyCards)
   const rootList = records(root[top]);
   if (!parentId) return rootList;
   const parent = rootList.find((row) => String(row.id) === parentId);

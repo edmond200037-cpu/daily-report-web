@@ -21,10 +21,10 @@ for (const width of [360, 390, 430]) {
       return JSON.stringify(appState.daily.report);
     });
     expect(reportAfter).toBe(reportBefore);
-    for (const [name, route] of [['水位變化', 'water-level'], ['設定', 'settings'], ['施工日報', 'daily']]) {
-      await page.getByRole('link', { name, exact: true }).first().click();
-      await expect(page).toHaveURL(new RegExp(`#${route}$`));
-      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    for (const route of ['water-level', 'settings', 'daily']) {
+      await page.goto(`/#${route}`);
+      await page.getByRole('link', { name: '← 今日' }).click();
+      await expect(page).toHaveURL(/#today$/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   });

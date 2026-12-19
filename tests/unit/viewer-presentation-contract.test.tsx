@@ -47,7 +47,9 @@ describe('檢視者呈現契約', () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('檢查與預覽');
     expect(html).toContain('複製日報文字');
-    expect(html).toContain('複製職安卡');
+    expect(html).not.toContain('複製職安卡'); // 日報預覽只看日報
+    expect(html).not.toContain('職安卡 未調查'); // 日報內不再顯示職安卡標記
+    expect(html).not.toContain('data-safety-marker');
     for (const text of ['data-daily-add-bar', 'data-astryx-list-reorder', '刪除施工紀錄', '定稿並複製', '補填</button>', 'data-inline-work', 'data-daily-field']) expect(html).not.toContain(text);
   });
   it.each(['editor', 'owner', 'local'] as const)('日報 %s 保留新增、編輯與定稿', (role) => {
@@ -105,5 +107,24 @@ describe('檢視者呈現契約', () => {
   it('保留職安卡複製的唯讀事件白名單', () => {
     expect(readOnlyDailyActions.has('copy-safety-card')).toBe(true);
     expect(readOnlyDailyActions.has('finalize')).toBe(false);
+  });
+});
+
+describe('職安卡整頁（檢視者）', () => {
+  it('檢視者看得到工班與職稱，但所有編輯控制停用', async () => {
+    const { SafetyCardPage: Page, SafetyCardReview } = await import('../../src/app/react-safety-card-page');
+    const SafetyCardPage = () => <><Page /><SafetyCardReview /></>;
+    const { prepareSafetyCardGroups } = await import('../../src/app/react-safety-card-page');
+    const html = render(SafetyCardPage, 'viewer', () => {
+      const trade = createTrade('模板', '', 0, 'trade-1'); trade.workerCount = '2';
+      appState.daily.report.tradeSections = [trade];
+      appState.accountActiveSiteId = null; appState.accountActiveSiteRole = null;
+      prepareSafetyCardGroups();
+      appState.accountActiveSiteId = 'site'; appState.accountActiveSiteRole = 'viewer';
+      appState.safetyCardTarget = 'id:trade-1'; // 檢視者可點開看（沒有「填寫」入口，直接給目標）
+    });
+    expect(html).toContain('模板'); expect(html).toContain('複製職安卡');
+    for (const label of ['新增職稱', '新增報名', '刪除職稱']) expect(html).toMatch(new RegExp(`aria-disabled="true"[^>]*>(?:(?!</button>).)*${label}`));
+    expect(html).not.toMatch(/<input(?![^>]*disabled)[^>]*inputMode="numeric"/);
   });
 });

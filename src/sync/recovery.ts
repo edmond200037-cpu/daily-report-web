@@ -8,7 +8,7 @@ import { buildSyncOperation } from './outbox';
 import { memoryEntryStore, memoryIdentity, snapshotMemoryEntries, type MemoryEntryPayload, type RemoteMemoryEntry } from './memory-entries';
 import type { SyncOperation } from './types';
 
-const rank = (kind: MemoryEntryPayload['kind']): number => ['vendor', 'task', 'material-item'].includes(kind) ? 1 : 0;
+const rank = (kind: MemoryEntryPayload['kind']): number => ['vendor', 'task', 'job-title', 'material-item'].includes(kind) ? 1 : 0;
 const active = (row: RemoteMemoryEntry): boolean => !row.deleted_at;
 const problemMemory = (row: SyncOperation): boolean => row.entity === 'memory-entry' && row.status === 'blocked' && (row.lastErrorCode === '23503' || row.lastErrorCode === '23505');
 const legacyDaily = (row: SyncOperation): boolean => row.entity === 'daily-draft' && (row.status === 'conflict' || row.status === 'blocked');
@@ -92,7 +92,7 @@ export function buildMemoryRecovery(entries: MemoryEntryPayload[], remoteRows: R
     }
     if (!parentId) { manual += 1; continue; }
     const payload = structuredClone(entry.payload);
-    if (entry.kind === 'vendor' || entry.kind === 'task') payload.tradeTypeId = parentId;
+    if (entry.kind === 'vendor' || entry.kind === 'task' || entry.kind === 'job-title') payload.tradeTypeId = parentId;
     else payload.materialTypeId = parentId;
     const candidate = { ...entry, parent_id: parentId, payload };
     const match = byIdentity.get(memoryIdentity(candidate));
@@ -164,6 +164,7 @@ function replaceMemoryIdentity(payload: MemorySnapshotPayload, adoption: MemoryA
   }
   for (const row of payload.stores.trade_vendors as Array<Record<string, unknown>>) if (row.tradeTypeId === adoption.localId) row.tradeTypeId = remote.id;
   for (const row of payload.stores.trade_tasks as Array<Record<string, unknown>>) if (row.tradeTypeId === adoption.localId) row.tradeTypeId = remote.id;
+  for (const row of (payload.stores.trade_job_titles ?? []) as Array<Record<string, unknown>>) if (row.tradeTypeId === adoption.localId) row.tradeTypeId = remote.id;
   for (const row of payload.stores.material_memory_items as Array<Record<string, unknown>>) if (row.materialTypeId === adoption.localId) row.materialTypeId = remote.id;
 }
 
@@ -221,7 +222,7 @@ export async function adoptCloudMemoryEntry(scope: SharedScope, localId: string,
       }
       if (entry.parent_id !== localId) continue;
       entry.parent_id = remote.id;
-      if (entry.kind === 'vendor' || entry.kind === 'task') entry.payload.tradeTypeId = remote.id;
+      if (entry.kind === 'vendor' || entry.kind === 'task' || entry.kind === 'job-title') entry.payload.tradeTypeId = remote.id;
       else if (entry.kind === 'material-item') entry.payload.materialTypeId = remote.id;
       queue.put({ ...operation, mutationId: crypto.randomUUID(), payload: entry,
         dependsOnEntityIds: [remote.id], status: 'pending', attempts: 0, lastError: undefined, lastErrorCode: undefined,

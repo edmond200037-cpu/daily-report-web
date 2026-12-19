@@ -6,6 +6,7 @@ describe('React 設定導覽契約', () => {
   it('首頁以 List 提供主檔分組', () => { const html = settingsMarkup(SettingsHome); expect(html).toContain('astryx-list'); expect(html).not.toContain('astryx-card'); expect(html).toContain('主檔'); });
   it('首頁提供本機狀態及共編入口', () => { const html = settingsMarkup(SettingsHome); expect(html).toContain('本機模式'); expect(html).toContain('href="#settings/account"'); });
   it('每個主檔有獨立路由', () => { const html = settingsMarkup(SettingsHome); for (const key of ['sites', 'trade-tasks', 'locations', 'materials', 'templates']) expect(html).toContain('href="#settings/daily/' + key + '"'); });
+  it('首頁提供首頁顯示四個開關，順序同首頁', () => { const html = settingsMarkup(SettingsHome); const at = ['施工日報', '職安卡', '水位', '定稿複製'].map((text) => html.indexOf(text, html.indexOf('首頁顯示'))); expect(html).toContain('data-settings-home-visibility="true"'); expect(at.every((n) => n > 0)).toBe(true); expect([...at].sort((a, b) => a - b)).toEqual(at); expect(html.indexOf('首頁顯示')).toBeLessThan(html.indexOf('主檔')); });
   it('首頁不重複全站日報導覽', () => { expect(settingsMarkup(SettingsHome)).not.toContain('返回日報'); });
   it('首頁不記錄水位返回來源', () => { expect(settingsMarkup(SettingsHome)).not.toContain('返回水位'); });
   it('材料類型主頁搜尋兼新增且不另開新增 Sheet', () => { const html = settingsMarkup(MasterSettings, () => { settingsState.activeSection = 'materials'; }); expect(html).toContain('搜尋或新增材料類型'); expect(html).not.toContain('aria-label="新增材料類型"'); expect(html).not.toContain('data-settings-form="add"'); });

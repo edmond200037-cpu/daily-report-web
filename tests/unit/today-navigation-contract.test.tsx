@@ -1,0 +1,35 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { WorkspaceFrame } from '../../src/app/react-presentation';
+import { readFileSync } from 'node:fs';
+import { createSourceFile, isFunctionDeclaration, transpileModule, ScriptTarget } from 'typescript';
+
+// application.ts 載入即啟動，只抽出純函式 parseRoute 執行。
+const source = readFileSync(new URL('../../src/app/application.ts', import.meta.url), 'utf8');
+const file = createSourceFile('application.ts', source, ScriptTarget.ES2022);
+const fn = file.statements.find((n) => isFunctionDeclaration(n) && n.name?.text === 'parseRoute')!;
+const parseRoute = new Function(`${transpileModule(fn.getText(file).replace(/^export /, ''), {}).outputText}; return parseRoute;`)() as (hash: string) => unknown;
+
+describe('今日首頁導覽契約', () => {
+  it('#today 有設定齒輪，沒有頁籤與「← 今日」', () => {
+    const html = renderToStaticMarkup(<WorkspaceFrame selected="today"><p>首頁</p></WorkspaceFrame>);
+    expect(html).toContain('href="#settings"');
+    expect(html).toContain('aria-label="設定"');
+    expect(html).not.toContain('← 今日');
+    expect(html).not.toContain('role="tablist"');
+  });
+  for (const page of ['daily', 'water-level', 'settings']) {
+    it(`${page} 頁有「← 今日」且沒有頁籤`, () => {
+      const html = renderToStaticMarkup(<WorkspaceFrame selected={page}><p>內容</p></WorkspaceFrame>);
+      expect(html).toContain('← 今日');
+      expect(html).toContain('href="#today"');
+      expect(html).not.toContain('role="tablist"');
+    });
+  }
+  it('預設與未知 hash 回到 today，舊書籤 #daily 仍進日報', () => {
+    expect(parseRoute('')).toEqual({ module: 'today', page: 'main' });
+    expect(parseRoute('#nope')).toEqual({ module: 'today', page: 'main' });
+    expect(parseRoute('#daily')).toEqual({ module: 'daily', page: 'main' });
+    expect(parseRoute('#today/finalize')).toEqual({ module: 'today', page: 'finalize' });
+  });
+});

@@ -16,7 +16,7 @@ export function assertSafePayload(value: unknown, depth = 0): void {
 }
 
 const textFields = new Set(['date', 'siteNameSnapshot', 'activeTab', 'tradeNameSnapshot', 'vendorNameSnapshot', 'workerCount', 'safetyCardHolders', 'taskTextSnapshot', 'locationTextSnapshot', 'buildingRaw', 'startFloorRaw', 'endFloorRaw', 'materialTypeSnapshot', 'itemName', 'supplierNameSnapshot', 'quantity', 'unit', 'specification', 'note', 'content', 'name', 'normalizedName', 'pointNameSnapshot', 'measuredAt', 'text', 'normalizedValue']);
-const arrays = new Set(['tradeSections', 'workItems', 'materialEntries', 'standaloneMaterialEntries', 'supplies', 'contacts', 'items', 'specialItems', 'points', 'logs', 'readings', 'vendors', 'templates']);
+const arrays = new Set(['tradeSections', 'workItems', 'materialEntries', 'standaloneMaterialEntries', 'supplies', 'contacts', 'items', 'specialItems', 'points', 'logs', 'readings', 'vendors', 'safetyCards', 'safetyRoles', 'registrations', 'templates']);
 
 /** Validate values actually consumed by renderers, while retaining legacy fields. */
 export function assertRenderablePayload(value: unknown): void {
@@ -26,6 +26,12 @@ export function assertRenderablePayload(value: unknown): void {
     if (!node || typeof node !== 'object') return;
     for (const [key, child] of Object.entries(node)) {
       if (textFields.has(key) && typeof child !== 'string') throw new Error(`同步欄位 ${key} 必須是文字。`);
+      if (key === 'safetyRoles' || key === 'registrations') {
+        // Only meaningful inside safety cards; checked here so unrelated payloads keep their own key names.
+        const fields = key === 'safetyRoles' ? ['title', 'workerCount', 'obtained'] : ['date', 'count'];
+        for (const row of Array.isArray(child) ? child as Record<string, unknown>[] : []) for (const field of fields) if (row && typeof row === 'object' && typeof row[field] !== 'string') throw new Error(`同步欄位 ${field} 必須是文字。`);
+      }
+      if (key === 'noWorkerCount' && typeof child !== 'boolean') throw new Error('同步欄位 noWorkerCount 必須是布林值。');
       if (key === 'safetyCard' && typeof child !== 'boolean') throw new Error('同步欄位 safetyCard 必須是布林值。');
       if (arrays.has(key) && !Array.isArray(child)) throw new Error(`同步欄位 ${key} 必須是集合。`);
       if (key === 'sortOrder' && (typeof child !== 'number' || !Number.isFinite(child))) throw new Error('同步排序必須是數字。');

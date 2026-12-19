@@ -268,6 +268,33 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
       assert.equal((await daily(sessions.editor, date, [{ op: 'set', collection: 'tradeSections', id, field: 'safetyCardHolders', value: '0' }])).status, 'applied');
       assert.deepEqual((await payload()).tradeSections, [{ ...entry, safetyCardHolders: '0' }]);
     });
+    await check('safetyCards nested roles/registrations, roles set and rejects', async () => {
+      const gid = randomUUID(), rid = randomUUID(), date = '2026-12-18';
+      const reg = { id: randomUUID(), date: '2026-12-01', count: '2' };
+      const role = { id: rid, jobTitleId: null, title: '鋼筋工', workerCount: '5', obtained: '1', registrations: [reg], sortOrder: 0 };
+      const group = { id: gid, tradeTypeId: null, tradeNameSnapshot: '鋼筋', safetyRoles: [role], sortOrder: 0 };
+      const payload = async () => (await admin.query('select payload from public.daily_drafts where site_id=$1 and report_date=$2', [site, date])).rows[0].payload;
+      const tid = randomUUID();
+      assert.equal((await daily(sessions.editor, date, [upsert('tradeSections', { ...trade(tid), noWorkerCount: true }), upsert('safetyCards', group)])).status, 'applied');
+      assert.equal((await payload()).tradeSections[0].noWorkerCount, true);
+      assert.deepEqual((await payload()).safetyCards, [group]);
+      const set = (field, value) => ({ op: 'set', collection: 'safetyRoles', parentId: gid, id: rid, field, value });
+      assert.equal((await daily(sessions.editor, date, [set('workerCount', '6')])).status, 'applied');
+      assert.equal((await payload()).safetyCards[0].safetyRoles[0].workerCount, '6');
+      const role2 = { ...role, id: randomUUID(), title: '模板工', registrations: [] };
+      assert.equal((await daily(sessions.editor, date, [upsert('safetyRoles', role2, gid)])).status, 'applied');
+      assert.equal((await payload()).safetyCards[0].safetyRoles.length, 2);
+      const before = await payload();
+      await denied(() => daily(sessions.editor, date, [upsert('safetyRoles', role2)]), '22023');
+      await denied(() => daily(sessions.editor, date, [{ op: 'set', collection: 'safetyCards', id: gid, field: 'safetyRoles', value: [] }]), '22023');
+      for (const bad of [{ id: 'r', date: '2026-12-01' }, { id: 'r', date: '12/01', count: '1' }, { id: 'r', date: '2026-12-01', count: 1 }, { date: '2026-12-01', count: '1' }, 'x']) {
+        await denied(() => daily(sessions.editor, date, [set('registrations', [bad])]), '22023');
+        await denied(() => daily(sessions.editor, date, [upsert('safetyCards', { ...group, safetyRoles: [{ ...role, registrations: [bad] }] })]), '22023');
+      }
+      await denied(() => daily(sessions.editor, date, [set('registrations', {})]), '22023');
+      for (const value of ['true', 0, null, []]) await denied(() => daily(sessions.editor, date, [{ op: 'set', collection: 'tradeSections', id: tid, field: 'noWorkerCount', value }]), '22023');
+      assert.deepEqual(await payload(), before, 'Rejected safety card mutations must preserve stored data');
+    });
     await check('building field accepts nested upsert, work upsert and set, rejects invalid values', async () => {
       const id = randomUUID(), wid = randomUUID(), date = '2026-12-10';
       const entry = { ...trade(id), workItems: [{ ...work(wid, '綁筋'), buildingRaw: 'A' }] };
@@ -374,6 +401,18 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
       const args = [site, randomUUID(), 0, JSON.stringify(entry)];
       const first = await rpc(sessions.editor, 'apply_memory_entry_mutation', args), replay = await rpc(sessions.editor, 'apply_memory_entry_mutation', args);
       assert.equal(first.status, 'conflict'); assert.deepEqual(replay, { ...first, replayed: true });
+    });
+    await check('job-title memory entry requires a trade parent matching tradeTypeId', async () => {
+      const parent = randomUUID(), child = randomUUID();
+      const mem = (args) => rpc(sessions.editor, 'apply_memory_entry_mutation', [site, randomUUID(), 0, JSON.stringify(args)]);
+      const parentEntry = { id: parent, kind: 'trade', parent_id: null, normalized_name: '職稱父工種', payload: { id: parent, name: '職稱父工種', normalizedName: '職稱父工種', status: 'confirmed' }, status: 'confirmed', usage_count: 0, finalized_usage_count: 0 };
+      const entry = { id: child, kind: 'job-title', parent_id: parent, normalized_name: '領班', payload: { id: child, name: '領班', normalizedName: '領班', tradeTypeId: parent, status: 'confirmed' }, status: 'confirmed', usage_count: 0, finalized_usage_count: 0 };
+      await mem(parentEntry);
+      assert.equal((await mem(entry)).status, 'applied');
+      assert.equal((await admin.query('select kind from public.memory_entries where id=$1', [child])).rows[0].kind, 'job-title');
+      const other = randomUUID();
+      await denied(() => mem({ ...entry, id: other, normalized_name: '工', payload: { ...entry.payload, id: other, normalizedName: '工', tradeTypeId: randomUUID() } }), '22023');
+      await denied(() => mem({ ...entry, id: other, parent_id: null, normalized_name: '工', payload: { ...entry.payload, id: other, normalizedName: '工', tradeTypeId: null } }), '22023');
     });
     await check('memory child can be deleted after its parent trade', async () => {
       const parent = randomUUID(), child = randomUUID();

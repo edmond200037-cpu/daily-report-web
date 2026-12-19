@@ -23,6 +23,10 @@ export function collectMemoryApplications(report: DailyReportV3): MemoryApplicat
 
     }
   }
+  for (const group of report.safetyCards ?? []) {
+    if (!group.tradeNameSnapshot.trim()) continue;
+    for (const role of group.safetyRoles) add('trade_job_titles', role.title, `title:${role.id}`, group.tradeNameSnapshot);
+  }
   for (const contact of report.contacts) {
     if (!contact.tradeNameSnapshot.trim()) continue;
     add('trade_types', contact.tradeNameSnapshot, `trade:${contact.id}`);
@@ -73,7 +77,12 @@ export async function recordMemoryApplications(report: DailyReportV3): Promise<M
       const ledgerId = `${partitionId}:${key}`;
       if (await request(ledger.get(ledgerId))) continue;
       const parentStore = item.store === 'material_memory_items' ? 'material_types' : 'trade_types';
+      const parentCount = stores[parentStore].length;
       const parent = item.parent ? ensure(parentStore, item.parent) : undefined;
+      if (parent && stores[parentStore].length > parentCount) { // 新建的上層（例如只有職安卡的工班）必須落地，子列才不會孤立
+        tx.objectStore(parentStore).put(parent);
+        if (scope) tx.objectStore('sync_outbox').put(buildSyncOperation({ ...scope, entity: 'memory-entry', entityId: parent.id, baseRevision: 0, payload: snapshotMemoryEntries({ schemaVersion: 1, stores: { [parentStore]: [parent] } })[0] }));
+      }
       const row = ensure(item.store, item.name, parent?.id, item.fieldType);
       row.usageCount = (row.usageCount ?? 0) + 1;
       row.status = row.status === 'confirmed' || row.usageCount >= AUTO_CONFIRM_USAGE ? 'confirmed' : 'candidate';
@@ -109,6 +118,10 @@ export function linkMemoryIds(report: DailyReportV3, { stores }: MemorySnapshotP
   if (!report.shared && !report.siteId) report.siteId = find('sites', report.siteNameSnapshot);
   for (const entry of report.standaloneMaterialEntries) {
     entry.materialTypeId ??= find('material_types', entry.materialTypeSnapshot);
+  }
+  for (const group of report.safetyCards ?? []) {
+    group.tradeTypeId = find('trade_types', group.tradeNameSnapshot);
+    for (const role of group.safetyRoles) role.jobTitleId = find('trade_job_titles', role.title, group.tradeTypeId);
   }
   for (const row of [...report.tradeSections, ...report.contacts]) {
     row.tradeTypeId = find('trade_types', row.tradeNameSnapshot);

@@ -24,7 +24,7 @@ export function unmountContent() {
   app.dataset.legacyUi = '';
 }
 export function mountError(summary: string) {
-  mountContent(<VStack padding={4} gap={4}><Heading level={1}>無法開啟工作內容</Heading><Text role="alert">{summary}</Text><Button label="返回施工日報" href="#daily" size="lg" /><Button label="重新載入" size="lg" onClick={() => location.reload()} /></VStack>);
+  mountContent(<VStack padding={4} gap={4}><Heading level={1}>無法開啟工作內容</Heading><Text role="alert">{summary}</Text><Button label="返回今日" href="#today" size="lg" /><Button label="重新載入" size="lg" onClick={() => location.reload()} /></VStack>);
 }
 
 export function mountRouteLoading() {

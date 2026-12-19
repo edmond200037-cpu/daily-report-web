@@ -49,7 +49,8 @@ class AppState {
   activeWorkItemComposerTradeId: string | null = null;
   workItemComposerComposing = false;
   renderToken = 0;
-  safetyCardExpandedTradeId: string | null = null;
+  /** 進入職安卡整頁後要捲動、聚焦的工班（tradeGroupKey）。純 UI 狀態，不存檔。 */
+  safetyCardTarget: string | null = null;
   dailyBasicsExpanded = false;
   justAddedEntry: { kind: 'trade' | 'special'; id: string } | null = null;
   dailyCopyFeedback = '';
@@ -75,6 +76,8 @@ class AppState {
   settingsTemplates: SpecialTemplate[] = [];
   settingsDebug: Record<string, number> = {};
   settingsAllTasks: NamedMemory[] = [];
+  /** trade_job_titles 全部列（設定頁）；由設定載入流程填入。 */
+  settingsAllJobTitles: NamedMemory[] = [];
   settingsAllVendors: NamedMemory[] = [];
   settingsMaterialMemory: MaterialMemoryItem[] = [];
   tradeSearchKeyword = '';
@@ -130,7 +133,8 @@ class AppState {
 export const appState = new AppState();
 export type AppRoute =
   | { module: 'daily'; page: 'main' }
-  | { module: 'daily'; page: 'settings' | 'history' }
+  | { module: 'daily'; page: 'settings' | 'history' | 'safety-card' }
+  | { module: 'today'; page: 'main' | 'finalize' }
   | { module: 'water-level'; page: 'main' }
   | { module: 'water-level'; page: 'settings' }
   | { module: 'settings'; page: 'home' | 'memory' | 'data' }
@@ -142,7 +146,7 @@ type MaterialEditor = { id: string; originalId: string | null; value: MaterialEn
 type ContactEditor = ContactEditorDraft;
 export type ContactSearchField = 'trade' | 'vendor' | 'task';
 type ActiveWorkAuxEditor = { workItemId: string; kind: 'location' | 'note' } | null;
-export const settingsState: { activeSection: DailySettingsSection; editingId: string | null; adding: boolean; dirty: boolean; selectedTradeTypeId: string | null; editingKind: 'trade' | 'tasks' | 'vendors' | null } = { activeSection: 'sites', editingId: null, adding: false, dirty: false, selectedTradeTypeId: null, editingKind: null };
+export const settingsState: { activeSection: DailySettingsSection; editingId: string | null; adding: boolean; dirty: boolean; selectedTradeTypeId: string | null; editingKind: 'trade' | 'tasks' | 'vendors' | 'job-titles' | null } = { activeSection: 'sites', editingId: null, adding: false, dirty: false, selectedTradeTypeId: null, editingKind: null };
 export const memoryReviewState: { openKind: MemoryCandidate['kind'] | null | undefined; nextKind: MemoryCandidate['kind'] | null; explicitKeys: Set<MemoryCandidateKey>; expandedKeys: Set<MemoryCandidateKey>; feedback: string; feedbackTone: 'success' | 'error' } = { openKind: undefined, nextKind: null, explicitKeys: new Set(), expandedKeys: new Set(), feedback: '', feedbackTone: 'success' };
 export type AccountLoadStage = '帳號驗證' | '工地清單' | '成員資料' | '成員信箱' | '本機同步佇列' | '衝突資料';
 type AccountLoadEvent = { stage: AccountLoadStage; status: 'loading' | 'ok' | 'error' | 'timeout'; durationMs: number; code?: string };
