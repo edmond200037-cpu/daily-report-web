@@ -22,11 +22,11 @@ import { ReadOnlyNotice } from './react-read-only';
 import { saveTradeSettings, saveMaterialTypeSettings } from '../settings/settings-actions';
 
 export { preStyle } from './shell';
-export function SettingsFrame({ title, children, home = false, showReadOnlyNotice = false }: { title: string; children: ReactNode; home?: boolean; showReadOnlyNotice?: boolean }) {
+export function SettingsFrame({ title, children, home = false, showReadOnlyNotice = false, backTo = 'settings' }: { title: string; children: ReactNode; home?: boolean; showReadOnlyNotice?: boolean; backTo?: 'settings' | 'today' }) {
   return <VStack as="main" padding={4} gap={4} inert={appState.workspaceSwitching || appState.dateSwitching}>
     <Heading level={1}>{title}</Heading>
     {showReadOnlyNotice && <ReadOnlyNotice />}
-    {!home && <Button size="lg" label="返回設定" href="#settings" />}
+    {!home && <Button size="lg" label={backTo === 'today' ? '返回今日' : '返回設定'} href={backTo === 'today' ? '#today' : '#settings'} />}
     {children}
   </VStack>;
 }

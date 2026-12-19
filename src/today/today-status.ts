@@ -44,7 +44,7 @@ export function computeTodayStatus({ report, visibility, waterLogs, finalized, s
 
   if (syncOperations.some((op) => op.status === 'conflict')) {
     const count = syncOperations.filter((op) => op.status === 'conflict').length;
-    rows.push({ key: 'conflict', title: '同步衝突', status: `${count} 筆衝突待處理`, done: false, locked: false, href: '#settings/debug' });
+    rows.push({ key: 'conflict', title: '同步衝突', status: `${count} 筆衝突待處理`, done: false, locked: false, href: '#today/sync-conflicts' });
   }
   if (visibility.daily) rows.push({
     key: 'daily', title: '施工日報', done: dailyDone, locked: false, href: '#daily',
