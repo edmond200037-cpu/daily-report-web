@@ -26,6 +26,15 @@ describe('今日首頁導覽契約', () => {
       expect(html).not.toContain('role="tablist"');
     });
   }
+  it('首頁同步衝突連到 #today/sync-conflicts，返回鈕回 #today', () => {
+    expect(readFileSync(new URL('../../src/today/today-status.ts', import.meta.url), 'utf8')).toContain("href: '#today/sync-conflicts'");
+    expect(parseRoute('#today/sync-conflicts')).toEqual({ module: 'account', page: 'debug', from: 'today' });
+    expect(parseRoute('#settings/debug')).toEqual({ module: 'account', page: 'debug' });
+    const settings = readFileSync(new URL('../../src/app/react-settings.tsx', import.meta.url), 'utf8');
+    expect(settings).toContain("backTo === 'today' ? '返回今日' : '返回設定'");
+    expect(settings).toContain("backTo === 'today' ? '#today' : '#settings'");
+    expect(readFileSync(new URL('../../src/app/react-account.tsx', import.meta.url), 'utf8')).toContain("from === 'today' ? 'today' : 'settings'");
+  });
   it('預設與未知 hash 回到 today，舊書籤 #daily 仍進日報', () => {
     expect(parseRoute('')).toEqual({ module: 'today', page: 'main' });
     expect(parseRoute('#nope')).toEqual({ module: 'today', page: 'main' });

@@ -51,6 +51,7 @@ export function parseRoute(hash: string): AppRoute {
   if (normalized === '#settings/memory') return { module: 'settings', page: 'memory' };
   if (normalized === '#settings/data') return { module: 'settings', page: 'data' };
   if (normalized === '#settings/debug') return { module: 'account', page: 'debug' };
+  if (normalized === '#today/sync-conflicts') return { module: 'account', page: 'debug', from: 'today' };
   if (normalized === '#settings/account') return { module: 'account', page: 'main' };
   if (normalized === '#account') return { module: 'account', page: 'main' };
   if (normalized === '#daily') return { module: 'daily', page: 'main' };
