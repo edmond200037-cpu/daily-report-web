@@ -112,6 +112,24 @@ export function applyFieldMutations(snapshot: Record<string, unknown>, changes: 
 }
 
 /**
+ * 重送停住的舊異動前，把值換成本機目前內容，避免舊值蓋掉之後已同步的修改。
+ * 本機已無該列時原樣保留（雲端 tombstone 會擋住已刪除項目復活）。
+ */
+export function refreshFieldMutations(current: Record<string, unknown>, changes: FieldMutation[]): FieldMutation[] {
+  const local = structuredClone(current);
+  return changes.map((change) => {
+    if (change.op === 'delete') return change;
+    if (change.op === 'set' && change.collection === '$document') return change.field in local ? { ...change, value: local[change.field] } : change;
+    const rows = findCollection(local, change.collection, change.parentId);
+    if (change.op === 'order') return rows.length ? { ...change, ids: rows.map((row) => stableId(row, change.collection)) } : change;
+    const row = rows.find((item) => stableId(item, change.collection) === change.id);
+    if (!row) return change;
+    if (change.op === 'upsert') return { ...change, value: withoutLocalOnly(row) };
+    return change.field in row ? { ...change, value: row[change.field] } : change;
+  });
+}
+
+/**
  * Legacy snapshots have no field-level intent.  On a conflict, retain the
  * cloud values and recover only local work items which the cloud cannot yet
  * know about.  Stable ids are the proof that an item is safe to add.

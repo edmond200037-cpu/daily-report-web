@@ -4,6 +4,8 @@ import { canRetryAt, retryDelayMs, type SyncEntity, type SyncOperation } from '.
 import { classifySyncError } from './error-diagnostics';
 import { missingRpcOperation, operationRpc } from './contract';
 import { checkSyncCapabilities } from './health';
+import { refreshFieldMutations, type FieldMutation } from './field-mutations';
+import type { DailyReportV3 } from '../domain/daily';
 
 interface EnqueueInput extends SharedScope { entity: SyncEntity; entityId: string; baseRevision: number; payload: unknown; }
 
@@ -74,6 +76,50 @@ export async function retryMissingRpcOperations(scope: SharedScope, options: { r
   }
   if (!retried) throw new Error('雲端仍缺少這批操作需要的同步函式；原資料與錯誤紀錄已保留。');
   return retried;
+}
+
+// 舊版整份記憶快照另由管理員的匯入流程處理，不在此重送或捨棄。
+const stuck = (row: SyncOperation, scope: SharedScope): boolean => sharedScopeKey(row) === sharedScopeKey(scope) && row.status === 'blocked' && row.entity !== 'memory';
+
+/** 使用者手動重送已停止的操作；原操作先備份。呼叫端須先拉回雲端最新資料。 */
+export async function retryBlockedOperations(scope: SharedScope): Promise<number> {
+  return withTransaction(['sync_outbox', 'sync_recovery_backups', 'live_report_draft', 'draft_partitions', 'water_partitions'], async (tx) => {
+    const queue = tx.objectStore('sync_outbox'); const now = new Date().toISOString();
+    const rows = (await request(queue.getAll()) as SyncOperation[]).filter((row) => stuck(row, scope));
+    for (const row of rows) {
+      tx.objectStore('sync_recovery_backups').put({ id: `blocked-retry:${row.id}:${now}`, ...scope, operation: row, createdAt: now });
+      let { payload, mutationId } = row;
+      if (row.entity === 'daily-patch' || row.entity === 'water-patch') {
+        const patch = payload as { reportDate?: string; changes: FieldMutation[] };
+        let local: unknown;
+        if (row.entity === 'daily-patch') {
+          const current = await request(tx.objectStore('live_report_draft').get('current')) as DailyReportV3 | undefined;
+          local = current?.shared?.userId === scope.userId && current.shared.siteId === scope.siteId && current.date === patch.reportDate ? current
+            : (await request(tx.objectStore('draft_partitions').get(`${scope.userId}:${scope.siteId}:${patch.reportDate}`)) as { report: DailyReportV3 } | undefined)?.report;
+        } else local = (await request(tx.objectStore('water_partitions').get(`${scope.userId}:${scope.siteId}`)) as { payload: unknown } | undefined)?.payload;
+        if (local) {
+          const changes = refreshFieldMutations(local as Record<string, unknown>, patch.changes);
+          // 內容改變就換識別，避免與雲端已記錄的同一 mutation 雜湊不符。
+          if (JSON.stringify(changes) !== JSON.stringify(patch.changes)) { payload = { ...patch, changes }; mutationId = crypto.randomUUID(); }
+        }
+      }
+      queue.put({ ...row, payload, mutationId, status: 'pending', retryable: true, lastError: undefined, lastErrorCode: undefined, lastErrorHint: undefined, nextAttemptAt: now, updatedAt: now });
+    }
+    return rows.length;
+  });
+}
+
+/** 放棄送出已停止的操作：原操作移入永久備份，不動本機與雲端資料。 */
+export async function discardBlockedOperations(scope: SharedScope): Promise<number> {
+  return withTransaction(['sync_outbox', 'sync_recovery_backups'], async (tx) => {
+    const queue = tx.objectStore('sync_outbox'); const now = new Date().toISOString();
+    const rows = (await request(queue.getAll()) as SyncOperation[]).filter((row) => stuck(row, scope));
+    for (const row of rows) {
+      tx.objectStore('sync_recovery_backups').put({ id: `blocked-discard:${row.id}`, ...scope, operation: row, createdAt: now });
+      queue.delete(row.id);
+    }
+    return rows.length;
+  });
 }
 
 // Re-read by key: an edit may have superseded the candidate after the ready list was built.

@@ -36,7 +36,7 @@ function RegistrationRow({ group, role, registration, dates }: { group: SafetyCa
   const setDate = (date: string) => {
     if (locked()) return;
     daily.updateSafetyRegistration(group.id, role.id, registration.id, { date });
-    if (date) void rememberSafetyCourseDate(date).catch(showEntrySaveError);
+    if (date) void rememberSafetyCourseDate(date, group.tradeNameSnapshot).catch(showEntrySaveError);
     notifyReact();
   };
   return <VStack gap={2} data-safety-registration={registration.id}>

@@ -55,7 +55,7 @@ function rolesSummary(report: typeof appState.daily.report, groupKey: string): s
 }
 
 /** 編輯單一工班的職稱與報名（在 Sheet 內）。 */
-function GroupEditor({ groupKey, title, dates }: { groupKey: string; title: string; dates: string[] }) {
+function GroupEditor({ groupKey, title }: { groupKey: string; title: string }) {
   const report = appState.daily.report;
   const found = appState.daily.safetyCardGroupFor(groupKey);
   const group: SafetyCardGroup | undefined = found && findSafetyCardGroup(report, found.trade);
@@ -66,6 +66,13 @@ function GroupEditor({ groupKey, title, dates }: { groupKey: string; title: stri
     void loadJobTitleSuggestions(tradeTypeId).then((rows) => { if (live) setTitles(rows); }).catch(() => undefined);
     return () => { live = false; };
   }, [tradeTypeId]);
+  const tradeName = group?.tradeNameSnapshot ?? '';
+  const [dates, setDates] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    void loadSafetyCourseDates(localToday(), tradeName).then((rows) => { if (live) setDates(rows); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [tradeName]);
   // 只放 UI 狀態：同時只展開一個職稱；只有一個職稱時直接展開。
   const [openRole, setOpenRole] = useState<string | null>(() => group?.safetyRoles.length === 1 ? group.safetyRoles[0].id : null);
   const total = safetyCardTradeTotal(report, groupKey);
@@ -102,14 +109,9 @@ const openGroup = (key: string) => { prepareSafetyCardGroups(); setEditing(key);
 
 export function SafetyCardPage() {
   useAppVersion();
-  const [dates, setDates] = useState<string[]>([]);
   // 預覽「填寫」帶來的目標直接打開該工班。
   if (appState.safetyCardTarget) editingKey = appState.safetyCardTarget;
-  useEffect(() => {
-    let live = true;
-    void loadSafetyCourseDates(localToday()).then((rows) => { if (live) setDates(rows); }).catch(() => undefined);
-    return () => { live = false; editingKey = null; };
-  }, []);
+  useEffect(() => () => { editingKey = null; }, []);
   useEffect(() => {
     prepareSafetyCardGroups();
     appState.safetyCardTarget = null;
@@ -131,7 +133,7 @@ export function SafetyCardPage() {
     </VStack>
     <BottomSheet label="職安卡" isOpen={Boolean(editingGroup)} onOpenChange={(value) => { if (!value) closeEditor(); }} purpose="info" height="tall" padding={0}>
       <Layout height="fill" content={<LayoutContent padding={4} label="職安卡">
-        {editingGroup && <GroupEditor key={editingGroup.key} groupKey={editingGroup.key} title={editingGroup.title} dates={dates} />}
+        {editingGroup && <GroupEditor key={editingGroup.key} groupKey={editingGroup.key} title={editingGroup.title} />}
       </LayoutContent>} footer={<LayoutFooter hasDivider padding={4} label="職安卡操作"><Grid columns={1}><Button label="完成" size="lg" variant="primary" onClick={closeEditor} /></Grid></LayoutFooter>} />
     </BottomSheet>
   </VStack>;

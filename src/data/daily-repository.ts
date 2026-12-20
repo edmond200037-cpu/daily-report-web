@@ -473,8 +473,16 @@ export async function mergeMemoryBackup(raw: unknown): Promise<MemoryMergeSummar
     const importedSetting = (id: string) => rows(payload.data.app_settings).find((row) => isRecord(row) && row.id === id) as Record<string, unknown> | undefined;
     const visibility = importedSetting('home-visibility');
     if (visibility && !existing.app_settings.some((row) => row.id === 'home-visibility')) tx.objectStore('app_settings').put(Object.fromEntries(Object.entries({ id: 'home-visibility', daily: visibility.daily, safetyCard: visibility.safetyCard, water: visibility.water, finalize: visibility.finalize }).filter(([, value]) => value === 'home-visibility' || typeof value === 'boolean')));
-    const importedDates = importedSetting('safety-course-dates')?.dates;
-    if (Array.isArray(importedDates)) { const current = (existing.app_settings.find((row) => row.id === 'safety-course-dates') as { dates?: string[] } | undefined)?.dates ?? []; const dates = [...new Set([...current, ...importedDates.filter((date): date is string => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date))])].sort(); if (dates.length !== current.length) tx.objectStore('app_settings').put({ id: 'safety-course-dates', dates }); }
+    const importedDates = importedSetting('safety-course-dates')?.byTrade;
+    if (isRecord(importedDates)) {
+      const current = existing.app_settings.find((row) => row.id === 'safety-course-dates') as { byTrade?: Record<string, string[]> } | undefined;
+      const byTrade = { ...current?.byTrade };
+      for (const [trade, dates] of Object.entries(importedDates)) {
+        if (!Array.isArray(dates)) continue;
+        byTrade[trade] = [...new Set([...(byTrade[trade] ?? []), ...dates.filter((date): date is string => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date))])].sort();
+      }
+      tx.objectStore('app_settings').put({ ...current, id: 'safety-course-dates', byTrade });
+    }
     await txDone(tx); return summary;
   } finally { database.close(); }
 }

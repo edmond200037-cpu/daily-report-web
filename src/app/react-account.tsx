@@ -91,7 +91,7 @@ export function SyncDiagnosticsContent({ state }: { state: AccountPageState }) {
   const failures = (state.diagnostics ?? []).filter((row) => ['failed', 'blocked', 'conflict'].includes(row.status));
   const kindLabel = (entity: string) => entity.startsWith('daily') ? '施工日報' : entity.startsWith('water') ? '水位' : '工地記憶';
   const statusLabel = { pending: '待同步', sending: '同步中', failed: '等待重試', blocked: '已停止重試', conflict: '需要處理衝突' };
-  const error = (row: typeof operations[number]) => row.lastErrorCode === '23505' ? '雲端已有同名記憶，等待同步修復接管雲端版本。' : row.lastErrorCode === '23503' ? '子項目正在等待父層工種完成，等待同步修復重新綁定。' : [row.lastErrorCode, row.lastError, row.lastErrorHint].filter(Boolean).join('｜');
+  const error = (row: typeof operations[number]) => row.lastErrorCode === '23505' ? '雲端已有同名記憶；立即同步會接管雲端版本。' : row.lastErrorCode === '23503' ? '子項目正在等待父層工種完成；請重試已停止的項目。' : [row.lastErrorCode, row.lastError, row.lastErrorHint].filter(Boolean).join('｜');
   const summary = (row: typeof operations[number]) => {
     const payload = row.payload as { reportDate?: string; date?: string; changes?: { collection: string; field?: string }[] };
     return [payload.reportDate || payload.date ? `日報日期 ${payload.reportDate ?? payload.date}` : '', ...(payload.changes ?? []).map((change) => change.field ? `${change.collection}.${change.field}` : change.collection)].filter(Boolean).join('｜');
@@ -105,6 +105,7 @@ export function SyncDiagnosticsContent({ state }: { state: AccountPageState }) {
     {state.operationsStatus === 'loading' ? <Text role="status">正在讀取本機同步佇列…</Text> : state.operationsStatus === 'error' ? <Text role="alert">本機同步佇列讀取失敗；資料未被清除，請重新讀取。</Text> : !operations.length ? <Text>目前沒有待同步資料；此工地的本機佇列沒有等待雲端確認的操作。</Text> : <><Text>共 {operations.length} 筆；此明細與頁首待同步數量相同，僅顯示安全摘要。</Text><List hasDividers>{operations.map((row) => <ListItem key={row.id} label={`${kindLabel(row.entity)}｜${statusLabel[row.status]}`} description={<Text>{summary(row)}｜建立 {new Date(row.createdAt).toLocaleString('zh-TW')}｜{error(row)}</Text>} />)}</List></>}
     {!!failures.length && <><Heading level={2}>同步診斷</Heading><List hasDividers>{failures.map((row) => <ListItem key={row.id} label={`${kindLabel(row.entity)}｜${statusLabel[row.status]}`} description={<Text>{row.attempts} 次嘗試｜{error(row)}</Text>} />)}</List></>}
     {failures.some((row) => row.status === 'blocked' && ['PGRST202', '42883'].includes(row.lastErrorCode ?? '')) && action('檢查並安全重試', 'retry-missing-rpc')}
+    {failures.some((row) => row.status === 'blocked' && row.entity !== 'memory') && <><Text>卡住的項目可自行重送（更新 App 後通常即可成功）；仍失敗的可捨棄，原始內容會先備份。</Text>{active.role !== 'viewer' && action('重試已停止的項目', 'retry-blocked', {}, state.syncing)}{action('捨棄已停止的項目', 'discard-blocked', {}, state.syncing)}</>}
     <Heading level={2}>衝突檢視與處理</Heading><Text>先下載備份；新操作成功寫入前，舊操作不會刪除。</Text>{action('下載處理前備份', 'export-conflict-backups')}
     {(state.conflicts ?? []).map((review) => <ConflictContent key={review.id} review={review} />)}
     {!state.conflicts?.length && failures.some((row) => row.status === 'conflict') && <><Text>衝突明細尚未顯示，本機仍保留衝突操作。</Text>{action('讀取衝突明細', 'load-conflict-reviews')}</>}

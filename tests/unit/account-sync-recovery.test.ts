@@ -42,6 +42,13 @@ describe('共用工地同步修復介面', () => {
     expect(html).toContain('目前帳號不是此工地管理員');
     expect(html).not.toContain('data-account-action="preview-sync-recovery"');
   });
+  it('編輯者可自行重試或捨棄停住的項目，檢視者只能捨棄', () => {
+    const rows = [operation('23503')];
+    const render = (role: 'editor' | 'viewer') => renderAccountPage({ view: 'debug', ...ownerState, sites: [{ id: 'site-1', name: '測試工地', joinCode: 'join', role, createdAt: '' }], operations: rows, diagnostics: rows });
+    expect(render('editor')).toContain('data-account-action="retry-blocked"');
+    expect(render('editor')).toContain('data-account-action="discard-blocked"');
+    expect(render('viewer')).not.toContain('data-account-action="retry-blocked"');
+  });
   it('雲端沒有記憶時整筆採用本機，不能拼接空欄位', () => {
     const html = renderAccountPage({ view: 'debug', ...ownerState, conflicts: [{ id: 'conflict', operationId: 'operation', kind: 'memory', entity: 'memory-entry', createdAt: '', local: { id: 'task', kind: 'task', normalized_name: '粉光', payload: { name: '粉光' }, usage_count: 1, status: 'confirmed' }, cloud: {}, cloudRevision: 0, cloudEntityId: 'task', diffs: [{ path: '/id', kind: '新增', local: 'task', cloud: undefined }] }] });
     expect(html).toContain('粉光');

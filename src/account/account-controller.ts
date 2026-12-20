@@ -6,7 +6,7 @@ import { selectActiveSharedSite, loadSharedContext, cacheActiveSiteRole } from '
 import { confirmAction } from '../app/react-confirm';
 import { notifyReact } from '../app/react-store';
 import { withAccountDeadline, AccountLoadTimeoutError } from './load-timeout';
-import { listAllOperations, retryMissingRpcOperations } from '../sync/outbox';
+import { listAllOperations, retryMissingRpcOperations, retryBlockedOperations, discardBlockedOperations } from '../sync/outbox';
 import { runSyncOnce, refreshCloudMemoryLibrary } from '../sync/engine';
 import { persistActiveMemoryPartition, readLocalMemoryImportSource, queueMemoryImport } from '../data/memory-partition';
 import { previewMemoryImport } from '../sync/memory-import';
@@ -392,6 +392,24 @@ export async function handleAccountClick(event: MouseEvent): Promise<void> {
       const retried = await retryMissingRpcOperations(scope, { readOnly: isReadOnlySite() });
       const result = retried ? await runSyncOnce(scope) : null;
       appState.accountFeedback = result?.failed ? `已重新送出 ${retried} 筆，但仍有 ${result.failed} 筆失敗；請查看新的錯誤摘要。` : `已重新送出 ${retried} 筆，請確認待同步數量。`;
+    }
+    if (button.dataset.accountAction === 'retry-blocked' && appState.accountAuth.user && appState.accountActiveSiteId) {
+      if (isReadOnlySite()) throw new Error('檢視者無法重送同步操作；請由編輯者或管理員處理。');
+      const scope = { userId: appState.accountAuth.user.id, siteId: appState.accountActiveSiteId };
+      // 先拉回雲端最新內容，再以本機目前的值重送。
+      const pulled = await syncActiveSiteNow();
+      if (!pulled || pulled.pullError) throw new Error(`尚未取得雲端最新資料，未重送。${pulled?.pullError ?? appState.syncFeedback}`);
+      const retried = await retryBlockedOperations(scope);
+      const result = await syncActiveSiteNow();
+      await refreshAccount();
+      appState.accountFeedback = !result || result.failed ? `已重送 ${retried} 筆，仍有項目未成功；請查看錯誤摘要，或捨棄已停止的項目。` : `已重送 ${retried} 筆，請確認待同步數量。`;
+    }
+    if (button.dataset.accountAction === 'discard-blocked' && appState.accountAuth.user && appState.accountActiveSiteId) {
+      const scope = { userId: appState.accountAuth.user.id, siteId: appState.accountActiveSiteId };
+      if (!await confirmAction('捨棄後，這些已停止的修改不會送到雲端，之後同步可能以雲端內容為準。原始操作會備份，可用「下載處理前備份」取出。是否繼續？')) return;
+      const discarded = await discardBlockedOperations(scope);
+      await refreshAccount();
+      appState.accountFeedback = `已捨棄 ${discarded} 筆，原始內容已備份。`;
     }
     const requestId = button.dataset.requestId;
     if (requestId && button.dataset.accountAction === 'approve-editor') { await approveSiteMember(requestId, 'editor'); appState.accountFeedback = '已核准為編輯者。'; }

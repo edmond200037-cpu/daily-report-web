@@ -176,10 +176,11 @@ describe('隔天帶入', () => {
 
 describe('safety-card-memory', () => {
   it('課程日期：只回傳 >= today、由早到晚、去重、忽略非法格式', async () => {
-    for (const d of ['2027-02-21', '2027-01-15', '2026-12-01', '2027-01-15', 'bad']) await rememberSafetyCourseDate(d);
-    expect(await loadSafetyCourseDates('2026-12-18')).toEqual(['2027-01-15', '2027-02-21']);
-    expect(await loadSafetyCourseDates('2027-01-15')).toEqual(['2027-01-15', '2027-02-21']);
-    expect(await loadSafetyCourseDates('2027-03-01')).toEqual([]);
+    for (const d of ['2027-02-21', '2027-01-15', '2026-12-01', '2027-01-15', 'bad']) await rememberSafetyCourseDate(d, '模板');
+    expect(await loadSafetyCourseDates('2026-12-18', '模板')).toEqual(['2027-01-15', '2027-02-21']);
+    expect(await loadSafetyCourseDates('2027-01-15', '模板')).toEqual(['2027-01-15', '2027-02-21']);
+    expect(await loadSafetyCourseDates('2027-03-01', '模板')).toEqual([]);
+    expect(await loadSafetyCourseDates('2026-12-18', '鋼筋')).toEqual([]);
   });
   it('noWorkerCountDefault 讀寫工種列，不影響其他欄位；無工種時為 false', async () => {
     await put('trade_types', tradeRow('t1', '模板', { usageCount: 3 }));
@@ -223,12 +224,12 @@ describe('損壞資料備份欄位不上雲', () => {
 
 describe('備份匯入本機偏好', () => {
   it('首頁顯示只在本機沒有時採用；課程日期取聯集', async () => {
-    await put('app_settings', { id: 'safety-course-dates', dates: ['2027-01-15'] });
+    await put('app_settings', { id: 'safety-course-dates', byTrade: { 模板: ['2027-01-15'] } });
     const backup = await exportMemories();
-    backup.data.app_settings = [{ id: 'home-visibility', daily: true, safetyCard: false, water: false, finalize: true, junk: 'x' }, { id: 'safety-course-dates', dates: ['2027-02-21', 'bad'] }];
+    backup.data.app_settings = [{ id: 'home-visibility', daily: true, safetyCard: false, water: false, finalize: true, junk: 'x' }, { id: 'safety-course-dates', byTrade: { 模板: ['2027-02-21', 'bad'] } }];
     await mergeMemoryBackup(backup);
     expect(await get('app_settings', 'home-visibility')).toEqual({ id: 'home-visibility', daily: true, safetyCard: false, water: false, finalize: true });
-    expect((await get('app_settings', 'safety-course-dates') as { dates: string[] }).dates).toEqual(['2027-01-15', '2027-02-21']);
+    expect((await get('app_settings', 'safety-course-dates') as { byTrade: Record<string, string[]> }).byTrade).toEqual({ 模板: ['2027-01-15', '2027-02-21'] });
     backup.data.app_settings = [{ id: 'home-visibility', daily: false, safetyCard: true, water: true, finalize: true }];
     await mergeMemoryBackup(backup);
     expect((await get('app_settings', 'home-visibility') as { water: boolean }).water).toBe(false);

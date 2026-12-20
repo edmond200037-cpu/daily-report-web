@@ -18,19 +18,21 @@ export async function loadJobTitleSuggestions(tradeTypeId: string | null): Promi
     .sort((a, b) => (b.usageCount ?? 0) - (a.usageCount ?? 0) || a.name.localeCompare(b.name)).map((row) => row.name);
 }
 
-/** 記住的課程日期（YYYY-MM-DD），只回傳 >= today 者，由早到晚。 */
-export async function loadSafetyCourseDates(today: string): Promise<string[]> {
-  const row = await read('app_settings', (tx) => request(tx.objectStore('app_settings').get(COURSE_DATES_ID)) as Promise<{ dates?: string[] } | undefined>);
-  return (row?.dates ?? []).filter((date) => DATE.test(date) && date >= today).sort();
+/** 該工種記住的課程日期（YYYY-MM-DD），只回傳 >= today 者，由早到晚。舊版全工地共用的 `dates` 保留但不再讀取。 */
+export async function loadSafetyCourseDates(today: string, trade: string): Promise<string[]> {
+  const row = await read('app_settings', (tx) => request(tx.objectStore('app_settings').get(COURSE_DATES_ID)) as Promise<{ byTrade?: Record<string, string[]> } | undefined>);
+  return (row?.byTrade?.[trade.trim()] ?? []).filter((date) => DATE.test(date) && date >= today).sort();
 }
 
-export async function rememberSafetyCourseDate(date: string): Promise<void> {
-  if (!DATE.test(date)) return;
+export async function rememberSafetyCourseDate(date: string, trade: string): Promise<void> {
+  const key = trade.trim();
+  if (!DATE.test(date) || !key) return;
   const changed = await withTransaction(['app_settings'], async (tx) => {
     const store = tx.objectStore('app_settings');
-    const row = await request(store.get(COURSE_DATES_ID)) as { dates?: string[] } | undefined;
-    if (row?.dates?.includes(date)) return false;
-    store.put({ id: COURSE_DATES_ID, dates: [...(row?.dates ?? []), date].sort() });
+    const row = await request(store.get(COURSE_DATES_ID)) as { byTrade?: Record<string, string[]> } | undefined;
+    const dates = row?.byTrade?.[key] ?? [];
+    if (dates.includes(date)) return false;
+    store.put({ ...row, id: COURSE_DATES_ID, byTrade: { ...row?.byTrade, [key]: [...dates, date].sort() } });
     return true;
   });
   if (changed) await persistActiveMemoryPartition();

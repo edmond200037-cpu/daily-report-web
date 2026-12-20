@@ -291,6 +291,10 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
         await denied(() => daily(sessions.editor, date, [set('registrations', [bad])]), '22023');
         await denied(() => daily(sessions.editor, date, [upsert('safetyCards', { ...group, safetyRoles: [{ ...role, registrations: [bad] }] })]), '22023');
       }
+      // 新增報名時日期尚未選擇：草稿允許空字串。
+      await daily(sessions.editor, date, [set('registrations', [{ id: 'r-blank', date: '', count: '3' }])]);
+      assert.equal((await payload()).safetyCards[0].safetyRoles[0].registrations[0].date, '');
+      await daily(sessions.editor, date, [set('registrations', before.safetyCards[0].safetyRoles[0].registrations)]);
       await denied(() => daily(sessions.editor, date, [set('registrations', {})]), '22023');
       for (const value of ['true', 0, null, []]) await denied(() => daily(sessions.editor, date, [{ op: 'set', collection: 'tradeSections', id: tid, field: 'noWorkerCount', value }]), '22023');
       assert.deepEqual(await payload(), before, 'Rejected safety card mutations must preserve stored data');
@@ -410,6 +414,8 @@ export async function runDatabaseTests({ Client, connectionString, initialize = 
       await mem(parentEntry);
       assert.equal((await mem(entry)).status, 'applied');
       assert.equal((await admin.query('select kind from public.memory_entries where id=$1', [child])).rows[0].kind, 'job-title');
+      const applied = randomUUID();
+      assert.equal((await rpc(sessions.editor, 'apply_memory_application', [site, randomUUID(), 0, JSON.stringify({ ...entry, id: applied, normalized_name: '班長', status: 'candidate', usage_count: 1, payload: { ...entry.payload, id: applied, name: '班長', normalizedName: '班長', status: 'candidate' }, learning_key: 'apply:job-title', learning_delta: { usage: 1, finalized: 0 } })])).status, 'applied');
       const other = randomUUID();
       await denied(() => mem({ ...entry, id: other, normalized_name: '工', payload: { ...entry.payload, id: other, normalizedName: '工', tradeTypeId: randomUUID() } }), '22023');
       await denied(() => mem({ ...entry, id: other, parent_id: null, normalized_name: '工', payload: { ...entry.payload, id: other, normalizedName: '工', tradeTypeId: null } }), '22023');
