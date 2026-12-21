@@ -27,7 +27,8 @@ function Shell() {
   const waterMain = route?.module === 'water-level' && route.page === 'main';
   const shellPage = history || today || finalize || safetyCard;
   const selected = today ? 'today' : location.hash.startsWith('#settings') ? 'settings' : route?.module === 'water-level' ? 'water-level' : 'daily';
-  const back = selected === 'settings' && location.hash !== '#settings' ? { href: '#settings', label: '← 設定' } : undefined;
+  const back = route?.module === 'account' && route.from === 'daily' ? { href: '#daily', label: '← 日報' }
+    : selected === 'settings' && location.hash !== '#settings' ? { href: '#settings', label: '← 設定' } : undefined;
   return <WorkspaceFrame selected={selected} back={back} title={report ? `${formatDate(report.date)}${report.siteNameSnapshot ? `｜${report.siteNameSnapshot}` : ''}` : undefined} footer={daily ? <DailyReview /> : safetyCard ? <SafetyCardReview /> : waterMain ? <FooterSlot /> : undefined} addBar={daily ? <DailyAddBar /> : undefined}>
         <ConfirmationDialog />
         {daily && <DailyContext />}

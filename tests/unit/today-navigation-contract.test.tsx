@@ -29,6 +29,8 @@ describe('今日首頁導覽契約', () => {
   it('首頁同步衝突連到 #today/sync-conflicts，返回鈕回 #today', () => {
     expect(readFileSync(new URL('../../src/today/today-status.ts', import.meta.url), 'utf8')).toContain("href: '#today/sync-conflicts'");
     expect(parseRoute('#today/sync-conflicts')).toEqual({ module: 'account', page: 'debug', from: 'today' });
+    // 日報頂部狀態點進同步頁時，返回鈕回日報。
+    expect(parseRoute('#daily/sync')).toEqual({ module: 'account', page: 'debug', from: 'daily' });
     expect(parseRoute('#settings/debug')).toEqual({ module: 'account', page: 'debug' });
     // 返回鈕統一在殼頂部列：只有 #settings 子頁回設定，其餘（含 #today/sync-conflicts）回今日。
     const shell = readFileSync(new URL('../../src/app/react-shell.tsx', import.meta.url), 'utf8');

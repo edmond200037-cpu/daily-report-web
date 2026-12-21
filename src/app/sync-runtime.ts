@@ -47,12 +47,11 @@ export async function refreshDailySyncStatus(knownScope?: SharedScope | null): P
     if (epoch !== appState.activeSyncEpoch || date !== appState.daily.report.date) return;
     const operations = scope ? await listAllOperations(scope) : [];
     if (epoch !== appState.activeSyncEpoch || date !== appState.daily.report.date) return;
-    const daily = operations.filter((row) => dailyOperationDate(row) === date);
-    const memories = operations.filter((row) => row.entity === 'memory' || row.entity === 'memory-entry');
-    const problems = memories.filter((row) => ['blocked', 'failed', 'conflict'].includes(row.status)).length;
-    appState.memoryQueueSummary = memories.length ? `・工地記憶待同步 ${memories.length} 筆${problems ? `（${problems} 筆需處理）` : ''}` : '';
-    appState.dailySyncConflictCount = daily.filter((row) => row.status === 'conflict').length;
-    appState.dailySyncPendingCount = daily.length - appState.dailySyncConflictCount;
+    // 工地記憶併入日報的狀態列，分類與同步頁一致。
+    const rows = operations.filter((row) => dailyOperationDate(row) === date || row.entity === 'memory' || row.entity === 'memory-entry');
+    appState.dailySyncConflictCount = rows.filter((row) => row.status === 'conflict').length;
+    appState.dailySyncBlockedCount = rows.filter((row) => row.status === 'blocked' && row.entity !== 'memory').length;
+    appState.dailySyncPendingCount = rows.length - appState.dailySyncConflictCount - appState.dailySyncBlockedCount;
     appState.dailySyncStatusUnknown = false;
   } catch {
     if (epoch !== appState.activeSyncEpoch || date !== appState.daily.report.date) return;
@@ -166,7 +165,7 @@ export async function syncActiveSiteNow(): Promise<SyncRunResult | null> {
     const operations = await listAllOperations(scope);
     if (epoch !== appState.activeSyncEpoch) return null;
     appState.syncFeedback = formatSyncFeedback(result, operations);
-    appState.accountFeedback = `同步結果：${appState.syncFeedback}`;
+    appState.accountFeedback = result.pullError ? '收不到雲端資料，請確認網路後再試。' : operations.length ? `同步完成，還有 ${operations.length} 筆沒上傳。` : '同步完成。';
     return result;
   } catch (error) {
     if (epoch !== appState.activeSyncEpoch) return null;

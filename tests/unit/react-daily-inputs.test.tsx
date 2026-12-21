@@ -70,7 +70,7 @@ describe('React 日報輸入區', () => {
     editors();
     appState.dailySaveState = 'conflict';
     const markup = renderToStaticMarkup(<DailyInputs />);
-    expect(markup).toMatch(/role="alert"[^>]*>編輯衝突/);
+    expect(markup).toMatch(/role="alert"[^>]*>兩個分頁改到同一格/);
     expect(markup).toContain('甲廠商');
     appState.dailySaveState = 'saved';
   });

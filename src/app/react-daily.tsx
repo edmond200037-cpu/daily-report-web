@@ -64,14 +64,18 @@ export function DailyContext() {
     : <SiteNameInput source={source} isDisabled={locked || isReadOnlySite()} />;
   // The site is needed to finalize, so it stays on the summary row until one is chosen.
   const needsSite = !report.siteNameSnapshot;
+  // 要人處理的同步問題改成整列按鈕；存檔中或存檔失敗時不帶去同步頁。
+  const syncProblem = !['saving', 'conflict', 'error'].includes(appState.dailySaveState)
+    && (appState.dailySyncConflictCount > 0 || appState.dailySyncBlockedCount > 0);
   return <VStack gap={2} padding={4} as="header" className="daily-context">
     <Heading level={1}>施工日報</Heading>
     <ReadOnlyNotice />
     <HStack gap={2} vAlign="center" hAlign="between">
       {/* The summary text shrinks and truncates; the button never does. */}
-      <VStack style={{ minWidth: 0 }}><Text maxLines={2}>{formatDate(report.date)}{report.siteNameSnapshot ? ` · ${report.siteNameSnapshot}` : ''} · <output data-save-status data-state={appState.dailySaveState}>{dailySyncLabel()}</output></Text></VStack>
+      <VStack style={{ minWidth: 0 }}><Text maxLines={2}>{formatDate(report.date)}{report.siteNameSnapshot ? ` · ${report.siteNameSnapshot}` : ''}{!syncProblem && <> · <output data-save-status data-state={appState.dailySaveState}>{dailySyncLabel()}</output></>}</Text></VStack>
       <VStack style={{ flexShrink: 0 }}><Button label="變更" size="lg" variant="ghost" onClick={() => setOpen(true)} /></VStack>
     </HStack>
+    {syncProblem && <Button label={`${dailySyncLabel()}，去處理 ›`} size="lg" href="#daily/sync" data-save-status data-state={appState.dailySaveState} />}
     {needsSite && siteField}
     <DailyDateNotices pending={automaticDateNotice.pending} carried={automaticDateNotice.carried} contactsApplied={automaticDateNotice.contactsApplied} editorTarget={editorNoticeTarget} />
     <BottomSheet label="日報設定" isOpen={open} onOpenChange={setOpen} height="hug" padding={4}>
