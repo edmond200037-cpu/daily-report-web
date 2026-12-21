@@ -54,7 +54,7 @@ export function SettingsHome() {
     <Heading level={2}>主檔</Heading>
     <List hasDividers>{sectionLabels.map(([key, label]) => <ListItem key={key} label={label} href={`#settings/daily/${key}`} />)}<ListItem label="水位井位" href="#settings/water" /></List>
     <Heading level={2}>資料與協作</Heading>
-    <List hasDividers>{[['data', '備份與還原'], ['account', '多人共編'], ['debug', '同步診斷']].map(([key, label]) => <ListItem key={key} label={label} href={`#settings/${key}`} />)}</List>
+    <List hasDividers>{[['data', '備份與還原'], ['account', '多人共編'], ['debug', '同步']].map(([key, label]) => <ListItem key={key} label={label} href={`#settings/${key}`} />)}</List>
     <Text>版本 {APP_VERSION}</Text>
   </SettingsFrame>;
 }

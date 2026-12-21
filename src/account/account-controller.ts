@@ -7,7 +7,7 @@ import { confirmAction } from '../app/react-confirm';
 import { notifyReact } from '../app/react-store';
 import { withAccountDeadline, AccountLoadTimeoutError } from './load-timeout';
 import { listAllOperations, retryMissingRpcOperations, retryBlockedOperations, discardBlockedOperations } from '../sync/outbox';
-import { runSyncOnce, refreshCloudMemoryLibrary } from '../sync/engine';
+import { runSyncOnce, refreshCloudMemoryLibrary, resetSiteFromCloud } from '../sync/engine';
 import { persistActiveMemoryPartition, readLocalMemoryImportSource, queueMemoryImport } from '../data/memory-partition';
 import { previewMemoryImport } from '../sync/memory-import';
 import { persistActiveWaterPartition } from '../data/water-partition';
@@ -305,8 +305,6 @@ export async function handleAccountClick(event: MouseEvent): Promise<void> {
       scheduleBackgroundSync();
     }
     if (button.dataset.accountAction === 'preview-sync-recovery' && appState.accountAuth.user && appState.accountActiveSiteId) {
-      const site = appState.accountSites.find((row) => row.id === appState.accountActiveSiteId);
-      if (site?.role !== 'owner') throw new Error('只有工地管理員可以修復舊同步項目。');
       appState.syncRecoveryPreview = await previewSyncRecovery({ userId: appState.accountAuth.user.id, siteId: appState.accountActiveSiteId });
       appState.syncRecoverySiteId = appState.accountActiveSiteId;
       appState.accountFeedback = `修復預覽完成：將封存 ${appState.syncRecoveryPreview.legacyDaily + appState.syncRecoveryPreview.legacyWater + appState.syncRecoveryPreview.legacyMemory + appState.syncRecoveryPreview.memoryProblems} 筆舊操作，接管 ${appState.syncRecoveryPreview.cloudMemoryMatches} 筆雲端記憶，重新排送 ${appState.syncRecoveryPreview.memoryToResend} 筆。`;
@@ -320,9 +318,8 @@ export async function handleAccountClick(event: MouseEvent): Promise<void> {
       appState.accountFeedback = `已下載處理前備份，包含 ${local.length} 筆本機問題資料與目前雲端比對內容。`;
     }
     if (button.dataset.accountAction === 'apply-sync-recovery' && appState.accountAuth.user && appState.accountActiveSiteId) {
-      const site = appState.accountSites.find((row) => row.id === appState.accountActiveSiteId);
-      if (site?.role !== 'owner' || appState.syncRecoverySiteId !== appState.accountActiveSiteId || !appState.syncRecoveryPreview) throw new Error('請先由管理員重新預覽修復內容。');
-      if (!await confirmAction('執行前請先下載處理前備份。修復會封存舊操作、接管雲端同名記憶並重新排列可安全送出的項目，Supabase 現有資料不會刪除。是否繼續？')) return;
+      if (appState.syncRecoverySiteId !== appState.accountActiveSiteId || !appState.syncRecoveryPreview) throw new Error('請先重新預覽修復內容。');
+      if (!await confirmAction('執行前請先下載處理前備份。修復會封存舊操作（卡住的舊日報與水位內容，雲端已有資料時本機會改用雲端版本）、接管雲端同名記憶並重新排列可安全送出的項目，Supabase 現有資料不會刪除。是否繼續？')) return;
       const scope = { userId: appState.accountAuth.user.id, siteId: appState.accountActiveSiteId };
       const result = await applySyncRecovery(scope, appState.syncRecoveryPreview.fingerprint);
       appState.syncRecoveryPreview = null; appState.syncRecoverySiteId = null;
@@ -375,14 +372,30 @@ export async function handleAccountClick(event: MouseEvent): Promise<void> {
     if (button.dataset.accountAction === 'sync-now' && appState.accountAuth.user && appState.accountActiveSiteId && !appState.syncInFlight) {
       await syncActiveSiteNow();
     }
+    if (button.dataset.accountAction === 'reset-from-cloud' && appState.accountAuth.user && appState.accountActiveSiteId) {
+      if (!navigator.onLine) throw new Error('目前離線，連上網路後才能重抓雲端資料。本機資料未變更。');
+      if (appState.syncInFlight) throw new Error('正在同步中，請稍候再試。');
+      const scope = { userId: appState.accountAuth.user.id, siteId: appState.accountActiveSiteId };
+      await syncActiveSiteNow(); // 送得出去的先送出，剩下的才是會被放棄的。
+      const unsent = (await listAllOperations(scope)).length;
+      const warning = unsent ? `還有 ${unsent} 筆本機修改沒有上傳成功，重抓後畫面上會看不到，只保留在備份檔，目前沒有一鍵還原。` : '目前沒有待上傳的修改。';
+      if (!await confirmAction(`此工地的日報草稿、水位與工地記憶會改用雲端版本，定稿紀錄不受影響。${warning}本機原資料會先備份並下載。是否繼續？`)) return;
+      let backup: Record<string, unknown> | undefined;
+      await switchActiveDataPartition(async () => { backup = await resetSiteFromCloud(scope); });
+      const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = `施工日報-重抓雲端前備份-${new Date().toISOString().slice(0, 10)}.json`; link.click(); URL.revokeObjectURL(url);
+      await refreshAccount();
+      appState.accountFeedback = '已備份本機資料並改用雲端版本。';
+    }
     if (button.dataset.accountAction === 'export-conflict-backups' && appState.accountAuth.user && appState.accountActiveSiteId) {
       const rows = await exportConflictBackups({ userId: appState.accountAuth.user.id, siteId: appState.accountActiveSiteId });
       const url = URL.createObjectURL(new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = `施工日報-同步衝突備份-${new Date().toISOString().slice(0, 10)}.json`; link.click(); URL.revokeObjectURL(url); appState.accountFeedback = `已下載 ${rows.length} 筆衝突原始備份。`;
     }
     if (button.dataset.accountAction === 'resolve-conflict' && appState.accountAuth.user && appState.accountActiveSiteId && button.dataset.conflictId) {
       const review = appState.accountConflictReviews.find((row) => row.id === button.dataset.conflictId); const form = button.closest<HTMLFormElement>('[data-conflict-review]');
-      if (review && form) {
-        const localPaths = [...form.querySelectorAll<HTMLInputElement>('[data-conflict-choice]')].filter((row) => row.value === 'local').map((row) => row.dataset.conflictChoice!).filter(Boolean);
+      const choose = button.dataset.choose;
+      if (review && form && (!choose || await confirmAction(`${choose === 'local' ? '留下手機的版本' : '留下雲端的版本'}？另一個版本會先備份。`))) {
+        // '/' 代表整份採用本機；空清單代表整份採用雲端。
+        const localPaths = choose === 'local' ? ['/'] : choose === 'cloud' ? [] : [...form.querySelectorAll<HTMLInputElement>('[data-conflict-choice]')].filter((row) => row.value === 'local').map((row) => row.dataset.conflictChoice!).filter(Boolean);
         try { await queueConflictResolution({ userId: appState.accountAuth.user.id, siteId: appState.accountActiveSiteId }, review, localPaths); const result = await syncActiveSiteNow(); appState.accountFeedback = result?.failed ? '新同步操作送出失敗；原衝突與備份已保留，可再次重試。' : '已建立並送出新的同步操作；原衝突僅在雲端成功寫入後結案。'; }
         catch (error) { appState.accountError = error instanceof Error ? error.message : '衝突審核建立失敗，原始資料未變更。'; }
       }

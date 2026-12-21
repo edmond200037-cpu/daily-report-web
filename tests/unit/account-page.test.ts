@@ -109,11 +109,12 @@ describe('共用工地帳號頁', () => {
       activeSiteId: 'site-1', pendingCount: 0, requests: [], members: [], feedback: '', error: '',
     };
     const loading = renderAccountPage({ view: 'debug', ...state, operationsStatus: 'loading' });
-    expect(loading).toContain('待同步讀取中');
-    expect(loading).not.toContain('待同步 0 筆');
+    expect(loading).toContain('檢查中');
+    expect(loading).not.toContain('都上傳好了');
     const failed = renderAccountPage({ view: 'debug', ...state, operationsStatus: 'error' });
-    expect(failed).toContain('待同步無法讀取');
-    expect(failed).toContain('資料未被清除');
+    expect(failed).toContain('讀不到待上傳清單');
+    expect(failed).toContain('資料沒有被刪除');
+    expect(failed).not.toContain('都上傳好了');
   });
 
   it.each(['owner', 'editor', 'viewer'] as const)('%s 都能查看與複製自己已加入工地的加入碼', (role) => {
@@ -183,8 +184,8 @@ describe('共用工地帳號頁', () => {
       payload: index < 3 ? { reportDate: '2026-09-23', changes: [{ collection: 'tradeSections', field: 'workerCount' }] } : index < 6 ? { changes: [{ collection: 'points', field: 'name' }] } : { stores: {} }, status: index === 6 ? 'failed' : index === 7 ? 'conflict' : 'pending', attempts: 0, nextAttemptAt: '', createdAt: '2026-09-23T00:00:00.000Z', updatedAt: '',
     }));
     const html = renderAccountPage({ view: 'debug', auth: { enabled: true, session: null, user: { id: 'user-1' } as never }, sites: [{ id: 'site-1', name: '測試工地', joinCode: 'code', role: 'editor', createdAt: '' }], activeSiteId: 'site-1', pendingCount: rows.length, requests: [], members: [], feedback: '', error: '', operations: rows, diagnostics: rows });
-    expect(html).toContain('待同步 8 筆');
-    expect(html).toContain('共 8 筆；此明細與頁首待同步數量相同');
+    expect(html).toContain('有 1 個地方要你選');
+    expect(html).toContain('待同步項目（8）');
     expect((html.match(/<li\b/g) ?? []).length).toBeGreaterThanOrEqual(8);
     expect(html).toContain('日報日期 2026-09-23');
     expect(html).toContain('tradeSections.workerCount');
@@ -202,7 +203,7 @@ describe('共用工地帳號頁', () => {
       activeSiteId: 'site-1', pendingCount: 1, requests: [], members: [], feedback: '', error: '',
       operations: [row], diagnostics: [row], conflicts: [],
     });
-    expect(html).toContain('衝突明細尚未顯示');
+    expect(html).toContain('看哪裡不一樣');
     expect(html).toContain('data-account-action="export-conflict-backups"');
     expect(html).toContain('data-account-action="load-conflict-reviews"');
     expect(main).toContain('queueTask.then(async (operations)');

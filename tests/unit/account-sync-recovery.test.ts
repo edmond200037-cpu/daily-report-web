@@ -15,10 +15,9 @@ describe('共用工地同步修復介面', () => {
     activeSiteId: 'site-1', pendingCount: 0, requests: [], members: [], feedback: '', error: '',
   };
 
-  it('管理員選定工地後固定顯示修復入口，不依賴診斷載入結果', () => {
+  it('選定工地後固定顯示修復入口，不依賴診斷載入結果', () => {
     const html = renderAccountPage({ view: 'debug', ...ownerState, operations: [], diagnostics: [], operationsStatus: 'loading' });
     expect(html).toContain('修復舊同步項目');
-    expect(html).toContain('此工具固定顯示');
     expect(html).toContain('data-account-action="preview-sync-recovery"');
   });
 
@@ -33,14 +32,14 @@ describe('共用工地同步修復介面', () => {
     expect(html).toContain('data-account-action="export-sync-recovery-backup"');
   });
 
-  it('非管理員仍看得到修復區與權限原因', () => {
+  it.each(['editor', 'viewer'] as const)('%s 也能自行修復，但不能匯入舊本機記憶', (role) => {
     const html = renderAccountPage({ view: 'debug',
       ...ownerState,
-      sites: [{ id: 'site-1', name: '測試工地', joinCode: 'join', role: 'editor', createdAt: '' }],
+      sites: [{ id: 'site-1', name: '測試工地', joinCode: 'join', role, createdAt: '' }],
     });
-    expect(html).toContain('修復舊同步項目');
-    expect(html).toContain('目前帳號不是此工地管理員');
-    expect(html).not.toContain('data-account-action="preview-sync-recovery"');
+    expect(html).toContain('data-account-action="preview-sync-recovery"');
+    expect(html).toContain('data-account-action="reset-from-cloud"');
+    expect(html).not.toContain('data-account-action="preview-memory-import"');
   });
   it('編輯者可自行重試或捨棄停住的項目，檢視者只能捨棄', () => {
     const rows = [operation('23503')];
@@ -52,9 +51,9 @@ describe('共用工地同步修復介面', () => {
   it('雲端沒有記憶時整筆採用本機，不能拼接空欄位', () => {
     const html = renderAccountPage({ view: 'debug', ...ownerState, conflicts: [{ id: 'conflict', operationId: 'operation', kind: 'memory', entity: 'memory-entry', createdAt: '', local: { id: 'task', kind: 'task', normalized_name: '粉光', payload: { name: '粉光' }, usage_count: 1, status: 'confirmed' }, cloud: {}, cloudRevision: 0, cloudEntityId: 'task', diffs: [{ path: '/id', kind: '新增', local: 'task', cloud: undefined }] }] });
     expect(html).toContain('粉光');
-    expect(html).toContain('data-conflict-choice="/"');
-    expect(html).toContain('data-conflict-choice="/" value="local"');
-    expect(html).not.toContain('data-conflict-choice="/id"');
+    expect(html).toContain('data-choose="local"');
+    expect(html).toMatch(/<button(?=[^>]*data-choose="cloud")(?=[^>]*aria-disabled="true")[^>]*>/);
+    expect(html).not.toContain('data-conflict-choice');
   });
   it('共用工地頁保留管理操作，診斷改由獨立頁簽承接', () => {
     const rows = [operation('23505')];
@@ -70,7 +69,7 @@ describe('共用工地同步修復介面', () => {
     const original = JSON.stringify(rows);
     const html = renderAccountPage({ ...ownerState, view: 'debug', operations: rows, diagnostics: rows, pendingCount: 1 });
     expect(html).toContain('待同步項目');
-    expect(html).toContain('同步診斷');
+    expect(html).toContain('進階');
     expect(html).not.toContain('<summary>工地與成員管理</summary>');
     expect(html).not.toContain('data-account-action="sign-out"');
     expect(html).not.toMatch(/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*登出/);
