@@ -55,7 +55,7 @@ async function readOperationsAndPartition(scope: SharedScope): Promise<{ operati
   } finally { database.close(); }
 }
 
-async function readRemoteMemory(siteId: string): Promise<RemoteMemoryEntry[]> {
+export async function readRemoteMemory(siteId: string): Promise<RemoteMemoryEntry[]> {
   const rows: RemoteMemoryEntry[] = [];
   for (let offset = 0; ; offset += 500) {
     const { data, error } = await getSupabaseClient().from('memory_entries')
@@ -168,7 +168,7 @@ function replaceMemoryIdentity(payload: MemorySnapshotPayload, adoption: MemoryA
   for (const row of payload.stores.material_memory_items as Array<Record<string, unknown>>) if (row.materialTypeId === adoption.localId) row.materialTypeId = remote.id;
 }
 
-function putMemoryEntry(payload: MemorySnapshotPayload, entry: MemoryEntryPayload): void {
+export function putMemoryEntry(payload: MemorySnapshotPayload, entry: MemoryEntryPayload): void {
   const storeName = memoryEntryStore(entry.kind);
   if (entry.kind === 'template') {
     const settings = payload.stores.app_settings as Array<{ id: string; templates?: Array<Record<string, unknown>> }>;

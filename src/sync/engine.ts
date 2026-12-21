@@ -4,14 +4,14 @@ import { loadActiveSharedScope } from './context';
 import type { DailyReportV3 } from '../domain/daily';
 import type { SharedScope } from '../domain/shared';
 import { getSupabaseClient } from '../data/remote/supabase-client';
-import { request, openDatabase, transactionDone } from '../data/db.js';
-import { SHARED_MEMORY_STORES, memoryPayloadHash, type MemoryPartition, type MemorySnapshotPayload } from '../data/memory-partition';
+import { request, openDatabase, transactionDone, withTransaction } from '../data/db.js';
+import { SHARED_MEMORY_STORES, emptyMemoryPayload, memoryPayloadHash, type MemoryPartition, type MemorySnapshotPayload } from '../data/memory-partition';
 import { waterPayloadHash, type WaterPartition, type WaterSnapshotPayload } from '../data/water-partition';
 import { dailyOperationDate, listAllOperations, listReadyOperations, markOperationFailed, markOperationSending } from './outbox';
 import type { SyncConflict, SyncCursor, SyncOperation } from './types';
 import { applyFieldMutations, buildFieldMutations, mergeLegacyDailyWorkItems, type FieldMutation } from './field-mutations';
-import { memoryEntryStore, type RemoteMemoryEntry } from './memory-entries';
-import { adoptCloudMemoryEntry, recoverDuplicateMemoryOperation } from './recovery';
+import { memoryEntryStore, type MemoryEntryPayload, type RemoteMemoryEntry } from './memory-entries';
+import { adoptCloudMemoryEntry, putMemoryEntry, readRemoteMemory, recoverDuplicateMemoryOperation } from './recovery';
 import { operationRpc } from './contract';
 
 interface MutationResult { status: 'applied' | 'duplicate' | 'conflict'; duplicate_of_status?: 'applied' | 'conflict'; replayed?: boolean; entity_id: string; revision: number; sequence?: number; remote_payload?: unknown; }
@@ -486,5 +486,91 @@ export async function runSyncOnce(scope: SharedScope, manual = true, persistPart
     if (!active || active.userId !== scope.userId || active.siteId !== scope.siteId) throw new Error('工地已切換，取消舊工地同步。');
     await persistPartition?.();
     return runSyncOnceUnlocked(scope, manual);
+  });
+}
+
+/** 讀齊此工地的雲端現況。任何一步失敗都直接丟出，呼叫端此時尚未更動本機。 */
+async function readCloudSite(scope: SharedScope) {
+  const client = getSupabaseClient();
+  // 非成員查詢多半只回空陣列；先確認看得到工地，避免把本機換成空的。
+  const site = await client.from('sites').select('id').eq('id', scope.siteId).single();
+  if (site.error) throw site.error;
+  // 游標要在讀文件前取得：期間的新變更下次同步會再拉一次。
+  const latest = await client.from('site_changes').select('sequence').eq('site_id', scope.siteId).order('sequence', { ascending: false }).limit(1);
+  if (latest.error) throw latest.error;
+  const cursor = Number(latest.data?.[0]?.sequence ?? 0);
+  const drafts: RemoteDraftRow[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await client.from('daily_drafts').select('id,report_date,payload,revision').eq('site_id', scope.siteId).order('id').range(offset, offset + 499);
+    if (error) throw error;
+    drafts.push(...(data ?? []) as unknown as RemoteDraftRow[]);
+    if (!data || data.length < 500) break;
+  }
+  const water = await client.from('water_snapshots').select('site_id,payload,revision').eq('site_id', scope.siteId).maybeSingle();
+  if (water.error) throw water.error;
+  const memory = await readRemoteMemory(scope.siteId);
+  for (const row of [...drafts, ...memory, ...(water.data ? [water.data] : [])]) {
+    await checkRemotePayload(scope, { sequence: cursor, entity: 'cloud-reset', entity_id: scope.siteId, operation: 'upsert', revision: 0, changed_at: new Date().toISOString() }, row);
+  }
+  return { cursor, drafts, water: water.data as unknown as RemoteWaterRow | null, memory };
+}
+
+/**
+ * 使用者自救：此工地的本機快取與待送操作全部備份後，改用雲端版本（ADR-025）。
+ * 呼叫端須持有工作區鎖（switchActiveDataPartition）。定稿、本機模式與其他工地資料不動。
+ */
+export async function resetSiteFromCloud(scope: SharedScope): Promise<Record<string, unknown>> {
+  const active = await loadActiveSharedScope();
+  if (!active || active.userId !== scope.userId || active.siteId !== scope.siteId) throw new Error('工地已切換，已取消重抓。');
+  let cloud: Awaited<ReturnType<typeof readCloudSite>>;
+  try { cloud = await readCloudSite(scope); }
+  catch (error) { throw new Error(`讀取雲端資料失敗，本機資料未變更：${(error as { message?: string })?.message ?? String(error)}`); }
+  const id = cursorId(scope);
+  const stores = ['sync_outbox', 'sync_conflicts', 'sync_recovery_backups', 'sync_cursors', 'live_report_draft', 'draft_partitions',
+    'water_partitions', 'water_level_points', 'water_level_logs', 'memory_partitions', 'memory_entry_versions', ...SHARED_MEMORY_STORES];
+  return withTransaction(stores, async (tx: IDBTransaction) => {
+    const mine = async <T>(name: string): Promise<T[]> => (await request(tx.objectStore(name).getAll()) as Array<T & { userId?: string; siteId?: string }>)
+      .filter((row) => row.userId === scope.userId && row.siteId === scope.siteId);
+    const [operations, conflicts, drafts] = await Promise.all([mine<SyncOperation>('sync_outbox'), mine<SyncConflict>('sync_conflicts'), mine<{ id: string }>('draft_partitions')]);
+    const current = await request(tx.objectStore('live_report_draft').get('current')) as DailyReportV3 | undefined;
+    const ownsCurrent = current?.shared?.userId === scope.userId && current.shared.siteId === scope.siteId;
+    const water = await request(tx.objectStore('water_partitions').get(id)) as WaterPartition | undefined;
+    const memory = await request(tx.objectStore('memory_partitions').get(id)) as MemoryPartition | undefined;
+    const now = new Date().toISOString();
+    const backup = { id: `cloud-reset:${id}:${now}`, ...scope, createdAt: now, operations, conflicts, drafts,
+      currentDraft: ownsCurrent ? current : null, water: water ?? null, memory: memory ?? null };
+    tx.objectStore('sync_recovery_backups').put(backup);
+    for (const row of operations) tx.objectStore('sync_outbox').delete(row.id);
+    for (const row of conflicts) tx.objectStore('sync_conflicts').delete(row.id);
+
+    for (const row of drafts) tx.objectStore('draft_partitions').delete(row.id);
+    if (ownsCurrent) tx.objectStore('live_report_draft').delete('current');
+    for (const row of cloud.drafts) {
+      const report = structuredClone(row.payload);
+      report.id = 'current'; report.shared = { ...scope, cloudId: row.id, reportDate: row.report_date, revision: row.revision };
+      tx.objectStore('draft_partitions').put({ id: `${id}:${row.report_date}`, ...scope, reportDate: row.report_date, report, updatedAt: now });
+      if (ownsCurrent && current.date === row.report_date) tx.objectStore('live_report_draft').put(report);
+    }
+
+    const waterPayload: WaterSnapshotPayload = cloud.water?.payload ?? { schemaVersion: 1, points: [], logs: [] };
+    tx.objectStore('water_partitions').put({ id, ...scope, revision: cloud.water?.revision ?? 0, payload: waterPayload, payloadHash: waterPayloadHash(waterPayload), updatedAt: now } satisfies WaterPartition);
+    const points = tx.objectStore('water_level_points'); const logs = tx.objectStore('water_level_logs'); points.clear(); logs.clear();
+    for (const row of waterPayload.points) points.put(row); for (const row of waterPayload.logs) logs.put(row);
+
+    const payload = emptyMemoryPayload();
+    // app_settings 另含不上雲的設定，只清掉由雲端記憶組成的範本清單。
+    payload.stores.app_settings = ((memory?.payload.stores.app_settings ?? []) as Array<{ id: string }>)
+      .map((row) => row.id === 'daily_special_templates_v1' ? { ...row, templates: [] } : row);
+    for (const row of cloud.memory) if (!row.deleted_at) putMemoryEntry(payload, row as unknown as MemoryEntryPayload);
+    tx.objectStore('memory_partitions').put({ id, ...scope, revision: memory?.revision ?? 0, payload, payloadHash: memoryPayloadHash(payload), updatedAt: now } satisfies MemoryPartition);
+    for (const name of SHARED_MEMORY_STORES) {
+      const store = tx.objectStore(name); store.clear(); for (const row of payload.stores[name] ?? []) store.put(row);
+    }
+    const versions = tx.objectStore('memory_entry_versions');
+    for (const row of await request(versions.getAll()) as Array<{ id: string }>) if (row.id.startsWith(`${scope.siteId}:`)) versions.delete(row.id);
+    for (const row of cloud.memory) versions.put({ id: `${scope.siteId}:${row.id}`, revision: row.revision });
+
+    tx.objectStore('sync_cursors').put({ id, ...scope, cursor: cloud.cursor, updatedAt: now, lastPulledAt: now } satisfies SyncCursor);
+    return backup;
   });
 }
