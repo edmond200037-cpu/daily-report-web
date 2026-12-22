@@ -1,7 +1,7 @@
 import { mountContent } from './react-content';
 import { appState } from './state';
 import { useAppVersion } from './react-store';
-import { SettingsHome, MasterSettings, MemoryReview, BackupSettings } from './react-settings';
+import { SettingsHome, MasterSettings, MemoryReview, BackupSettings, HomeVisibilitySettings } from './react-settings';
 import { WaterPointsSettings } from './react-water-points';
 import { AccountRoute } from './react-account';
 function SettingsRoute() {
@@ -12,6 +12,7 @@ function SettingsRoute() {
   if (route?.module === 'daily') return <MasterSettings key={location.hash} />;
   if (route?.page === 'memory') return <MemoryReview />;
   if (route?.page === 'data') return <BackupSettings />;
+  if (route?.page === 'home-visibility') return <HomeVisibilitySettings key={appState.accountActiveSiteId ?? 'local'} />;
   return <SettingsHome />;
 }
 export function mountSettingsPage() { mountContent(<SettingsRoute />); }

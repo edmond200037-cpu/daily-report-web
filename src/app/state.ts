@@ -137,7 +137,7 @@ export type AppRoute =
   | { module: 'today'; page: 'main' | 'finalize' }
   | { module: 'water-level'; page: 'main' }
   | { module: 'water-level'; page: 'settings' }
-  | { module: 'settings'; page: 'home' | 'memory' | 'data' }
+  | { module: 'settings'; page: 'home' | 'memory' | 'data' | 'home-visibility' }
   | { module: 'account'; page: 'main' | 'debug'; from?: 'today' | 'daily' };
 export type WaterController = { root: HTMLElement; initialize(): Promise<void>; refresh(): Promise<void>; render(): void; renderSettings(): void; handleInput(target: HTMLElement): Promise<void>; handleAction(action: string, id?: string, extra?: string): Promise<void>; preview(): string; mode: string };
 export const waterEditors = new Map<string, WaterController>();

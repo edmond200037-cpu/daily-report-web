@@ -48,6 +48,7 @@ export function parseRoute(hash: string): AppRoute {
   if (normalized === '#settings') return { module: 'settings', page: 'home' };
   if (normalized.startsWith('#settings/daily/')) return { module: 'daily', page: 'settings' };
   if (normalized === '#settings/water') return { module: 'water-level', page: 'settings' };
+  if (normalized === '#settings/home') return { module: 'settings', page: 'home-visibility' };
   if (normalized === '#settings/memory') return { module: 'settings', page: 'memory' };
   if (normalized === '#settings/data') return { module: 'settings', page: 'data' };
   if (normalized === '#settings/debug') return { module: 'account', page: 'debug' };

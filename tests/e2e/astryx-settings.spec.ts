@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 test.use({ hasTouch: true });
-const routes = ['settings', 'settings/memory', 'settings/daily/sites', 'settings/daily/trade-tasks', 'settings/daily/locations', 'settings/daily/materials', 'settings/daily/templates', 'settings/water', 'settings/data', 'settings/account', 'settings/debug'];
+const routes = ['settings', 'settings/memory', 'settings/home', 'settings/daily/sites', 'settings/daily/trade-tasks', 'settings/daily/locations', 'settings/daily/materials', 'settings/daily/templates', 'settings/water', 'settings/data', 'settings/account', 'settings/debug'];
 for (const width of [360, 390, 430]) test(`設定各路由無水平捲動與大型控制 ${width}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   for (const route of routes) {
