@@ -56,10 +56,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      state: ${{ steps.verify.outputs.state }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 100
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
       - name: 列出待核准的資料庫變更
         shell: bash
         env:
@@ -92,11 +97,17 @@ jobs:
             echo "比對範圍：\`$range\`"
             echo '正式資料庫待套用的 migration 以核准後的 migration history 預檢與 dry-run 為準。'
           } >> "$GITHUB_STEP_SUMMARY"
+      - &verify-current-main
+        name: 確認執行 SHA 仍是最新 main
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/verify-deploy-sha.mjs
   # 正式資料庫只由 main 發布，且 production-database environment 必須設定 Required reviewers
   # （核准前不會取得任何資料庫 secret）。從其他分支手動觸發時整個後半段會被略過。
   release:
     needs: [build, migration-review]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.migration-review.outputs.state == 'current'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -104,6 +115,7 @@ jobs:
     environment: production-database
     outputs:
       artifact_id: ${{ steps.pages.outputs.artifact_id }}
+      state: ${{ steps.verify.outputs.state }}
     steps:
       - uses: actions/checkout@v7
       - name: 確認發布 commit
@@ -135,23 +147,13 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: 2.119.0
-      - &verify-current-main
-        name: 確認執行 SHA 仍是最新 main
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! main_sha=$(gh api --method GET "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq 'select(.ref == "refs/heads/main") | .object.sha // empty') ||
-             [ -z "$main_sha" ] || [ "$main_sha" != "$GITHUB_SHA" ]; then
-            message='無法確認此執行 SHA 仍是最新 main，已停止此發布步驟。請從最新 main 使用 workflow_dispatch 開啟新執行。'
-            echo "::error::$message"
-            echo "$message" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+      - *verify-current-main
       - run: node scripts/deploy-database.mjs
+        if: steps.verify.outputs.state == 'current'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       - run: node scripts/check-sync-api.mjs
+        if: steps.verify.outputs.state == 'current'
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
@@ -163,13 +165,20 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     needs: release
+    if: needs.release.outputs.state == 'current'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pages: write
       id-token: write
       actions: read
+    outputs:
+      state: ${{ steps.verify.outputs.state }}
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
       - name: 確認 Pages 產物
         shell: bash
         env:
@@ -186,8 +195,10 @@ jobs:
           jq -r '"Pages artifact: \(.name) | id: \(.id) | expires_at: \(.expires_at)"' <<< "$artifact" >> "$GITHUB_STEP_SUMMARY"
       - *verify-current-main
       - id: deployment
+        if: steps.verify.outputs.state == 'current'
         uses: actions/deploy-pages@v5
       - name: Pages 發布摘要
+        if: steps.verify.outputs.state == 'current' && steps.deployment.outcome == 'success'
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: echo "Pages URL：$PAGE_URL" >> "$GITHUB_STEP_SUMMARY"
@@ -214,5 +225,15 @@ jobs:
                 deploy) echo '- deploy 失敗時，僅在執行 SHA 仍等於最新 main、同次產物仍有效，且失敗原因已排除時，選 deploy 的 Re-run job。main SHA 無法確認、產物遺失或過期、上傳回 409 或出現 Multiple artifacts 時，從最新 main 使用 workflow_dispatch 開啟新執行。' ;;
               esac
             done < <(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' <<< "$NEEDS_JSON")
+            review_state=$(jq -r '."migration-review".outputs.state // ""' <<< "$NEEDS_JSON")
+            release_state=$(jq -r '.release.outputs.state // ""' <<< "$NEEDS_JSON")
+            deploy_state=$(jq -r '.deploy.outputs.state // ""' <<< "$NEEDS_JSON")
+            if [ "$review_state" = stale ]; then
+              echo '- 核准前已過期：略過 release 與 deploy；未接觸正式資料庫。請先查看最新 main 的部署，僅在沒有可接手的執行時，才從最新 main 使用 workflow_dispatch 開啟新執行。'
+            elif [ "$release_state" = stale ]; then
+              echo '- 核准後、資料庫執行前已過期：略過資料庫、API 契約與 deploy。請先查看最新 main 的部署，僅在沒有可接手的執行時，才從最新 main 使用 workflow_dispatch 開啟新執行，重新核准。'
+            elif [ "$deploy_state" = stale ]; then
+              echo '- Pages 發布前已過期：資料庫與 API 契約已執行，但 Pages 未發布。禁止自動回滾；請先查看最新 main 的部署，僅在沒有可接手的執行時，才從最新 main 使用 workflow_dispatch 開啟新執行，重新核准。'
+            fi
             echo '- 已過期的執行若仍在等待核准，可選 Reject 釋放部署佇列。'
           } >> "$GITHUB_STEP_SUMMARY"
