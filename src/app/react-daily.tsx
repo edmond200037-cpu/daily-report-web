@@ -14,7 +14,9 @@ import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { appState } from './state';
 import { useAppVersion } from './react-store';
-import { activeDailyEditorDialog, automaticDateNotice, switchDailyDate } from './workspace-events';
+import { activeDailyEditorDialog, addDueContact, automaticDateNotice, canAddDueContacts, readDueCandidates, switchDailyDate } from './workspace-events';
+import { pendingDue, type DueItem } from '../daily/carry-forward';
+import { showEntrySaveError } from '../daily/views/daily-entry';
 import { selectSharedSiteFromWorkspace } from '../account/account-controller';
 import { selectDailySite } from '../daily/views/daily-entry';
 import { focusTrade, copyDaily, finalizeDaily } from '../daily/views/daily-events';
@@ -36,11 +38,58 @@ function SiteNameInput({ source, isDisabled }: { source: SearchSource; isDisable
     onCommit={(typed) => { const name = typed.trim(); if (name && name !== current) void selectDailySite(name); }} onPick={(item) => { setText(item.label); void selectDailySite(item.label); }} />;
 }
 
-export function DailyDateNotices({ pending, carried, contactsApplied = 0, editorTarget }: { pending: boolean; carried: boolean; contactsApplied?: number; editorTarget?: HTMLElement | null }) {
+export function DailyDateNotices({ pending, carried, contactsApplied = 0, carriedContacts = 0, trades = true, editorTarget }: { pending: boolean; carried: boolean; contactsApplied?: number; carriedContacts?: number; trades?: boolean; editorTarget?: HTMLElement | null }) {
   const hint = <Text type="supporting" display="block" role="status">已是新的一天，關閉後切換</Text>;
+  const message = [
+    contactsApplied > 0 ? `${trades ? '已帶入工種與工項，並' : '已'}加入今日預定的聯絡事項，請確認樓層與人數` : trades ? '已帶入前一天的工種與工項，請確認樓層' : '',
+    carriedContacts > 0 ? `已帶入 ${carriedContacts} 項預定聯絡事項` : '',
+  ].filter(Boolean).join('；');
   return <>
     {pending && (editorTarget ? createPortal(hint, editorTarget) : hint)}
-    {carried && <Text type="supporting" role="status">{contactsApplied > 0 ? '已帶入工種與工項，並加入今日預定的聯絡事項，請確認樓層與人數' : '已帶入前一天的工種與工項，請確認樓層'}</Text>}
+    {carried && message && <Text type="supporting" role="status">{message}</Text>}
+  </>;
+}
+
+export function DueContactList({ items, busy, onAdd }: { items: DueItem[]; busy: boolean; onAdd: (item: DueItem) => void }) {
+  if (!items.length) return null;
+  return <VStack gap={2}>
+    <Text role="status">今日到期的聯絡事項尚未加入施工紀錄</Text>
+    {items.map((item) => <VStack key={`${item.sourceDate}:${item.task.id}`} gap={1}>
+      <Text display="block" style={{ overflowWrap: 'anywhere' }}>{item.contact.tradeNameSnapshot}-{item.contact.vendorNameSnapshot}：{item.text}{item.note && `（${item.note}）`}</Text>
+      <Text type="supporting" display="block">來源 {formatDate(item.sourceDate)}{item.siteName && ` · ${item.siteName}`}{item.older && '，較早日報，請確認是否仍要施工'}</Text>
+      <Button label={`加入施工紀錄：${item.contact.tradeNameSnapshot} ${item.text}`} size="lg" isLoading={busy} onClick={() => onAdd(item)} data-due-add>加入施工紀錄</Button>
+    </VStack>)}
+  </VStack>;
+}
+
+/** Derived UI state only: showing hints never writes, saves or syncs. */
+function DueContacts() {
+  const report = appState.daily.report;
+  const locked = appState.dateSwitching || appState.workspaceSwitching || Boolean(appState.workspaceLoadError);
+  const editable = !locked && canAddDueContacts();
+  const [retry, setRetry] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<{ key: string; items: DueItem[]; error?: string }>();
+  const key = JSON.stringify([appState.activeSyncEpoch, appState.accountAuth.user?.id, appState.accountActiveSiteId, report.siteId, report.siteNameSnapshot, report.date, automaticDateNotice.historyVersion, editable, retry]);
+  useEffect(() => {
+    if (!editable) return;
+    let live = true;
+    readDueCandidates().then((items) => { if (live) setFound({ key, items }); }, () => { if (live) setFound({ key, items: [], error: '無法檢查到期聯絡事項，請重試' }); });
+    return () => { live = false; };
+  }, [key]);
+  if (!editable || found?.key !== key) return null;
+  const add = async (item: DueItem) => {
+    setBusy(true);
+    try {
+      await addDueContact(item);
+      setBusy(false);
+      // The pressed button disappears: next remaining item, else the title. Separate queries, a selector list follows document order.
+      requestAnimationFrame(() => (document.querySelector<HTMLElement>('[data-due-add]') ?? document.querySelector<HTMLElement>('.daily-context h1'))?.focus());
+    } catch (error) { setBusy(false); showEntrySaveError(error); setFound({ ...found, error: '加入失敗，請重試' }); }
+  };
+  return <>
+    {found.error && <VStack gap={1}><Text role="alert">{found.error}</Text><Button label="重新檢查" size="lg" onClick={() => setRetry(retry + 1)} /></VStack>}
+    <DueContactList items={pendingDue(report, found.items)} busy={busy} onAdd={(item) => { void add(item); }} />
   </>;
 }
 
@@ -68,7 +117,7 @@ export function DailyContext() {
   const syncProblem = !['saving', 'conflict', 'error'].includes(appState.dailySaveState)
     && (appState.dailySyncConflictCount > 0 || appState.dailySyncBlockedCount > 0);
   return <VStack gap={2} padding={4} as="header" className="daily-context">
-    <Heading level={1}>施工日報</Heading>
+    <Heading level={1} tabIndex={-1}>施工日報</Heading>
     <ReadOnlyNotice />
     <HStack gap={2} vAlign="center" hAlign="between">
       {/* The summary text shrinks and truncates; the button never does. */}
@@ -77,7 +126,8 @@ export function DailyContext() {
     </HStack>
     {syncProblem && <Button label={`${dailySyncLabel()}，去處理 ›`} size="lg" href="#daily/sync" data-save-status data-state={appState.dailySaveState} />}
     {needsSite && siteField}
-    <DailyDateNotices pending={automaticDateNotice.pending} carried={automaticDateNotice.carried} contactsApplied={automaticDateNotice.contactsApplied} editorTarget={editorNoticeTarget} />
+    <DailyDateNotices pending={automaticDateNotice.pending} carried={automaticDateNotice.carried} contactsApplied={automaticDateNotice.contactsApplied} carriedContacts={automaticDateNotice.carriedContacts} trades={automaticDateNotice.trades} editorTarget={editorNoticeTarget} />
+    <DueContacts />
     <BottomSheet label="日報設定" isOpen={open} onOpenChange={setOpen} height="hug" padding={4}>
       <VStack gap={4}>
         <Heading level={2}>日報設定</Heading>

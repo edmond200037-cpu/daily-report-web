@@ -20,7 +20,8 @@ import { updateDailySaveStatus } from '../daily/views/daily-view';
 import { materialDirty } from '../daily/views/material-view';
 import { contactDirty } from '../daily/views/contact-view';
 import { capturePendingWork, commitInputMemories } from '../daily/views/daily-entry';
-import { automaticDailyDate } from './workspace-events';
+import { automaticDailyDate, automaticDateNotice, clearCarriedNotice } from './workspace-events';
+import { notifyReact } from './react-store';
 import { clearPwaUpdateTimeout } from './shell';
 
 function assertWorkspaceAvailable(): void {
@@ -72,6 +73,7 @@ export async function switchActiveDataPartition(changeContext: () => Promise<voi
   if (appState.workspaceSwitching) throw new Error('工地切換中，請稍候。');
   if (materialDirty() || contactDirty() || settingsState.dirty) throw new Error('請先儲存目前表單，再切換工地。');
   appState.workspaceSwitching = true; appState.activeSyncEpoch += 1;
+  clearCarriedNotice();
   try {
     if (!isReadOnlySite()) {
       capturePendingWork();
@@ -131,6 +133,8 @@ async function refreshAfterSync(scope: SharedScope, result: SyncRunResult, epoch
     const report = await loadDailyDraftForDate(date);
     if (epoch !== appState.activeSyncEpoch) return false;
     if (report && appState.daily.report.date === date) appState.daily.mergeRemote(report);
+    // A pull may only touch an earlier day, which changes the due-contact hints.
+    automaticDateNotice.historyVersion += 1; notifyReact();
   }
   if (result.waterPulled && appState.water) await appState.water.refresh();
   if (epoch !== appState.activeSyncEpoch) return false;

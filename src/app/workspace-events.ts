@@ -1,16 +1,84 @@
 import { loadDailyDraftForDate, loadEarlierDailyDrafts } from '../data/daily-repository';
 import { localToday } from '../format/date-format';
 import { createAutoDateRollover } from '../daily/auto-date';
-import { prepareTodayDraft } from '../daily/carry-forward';
+import { applyScheduledItems, dueCandidates, pendingDue, prepareTodayDraft, sameScheduled, type DueItem } from '../daily/carry-forward';
+import { timestamp } from '../domain/daily';
+import { canEditSite } from '../domain/shared';
 import { loadActiveSharedScope } from '../sync/context';
 import { runSyncOnce } from '../sync/engine';
+import { withWorkspaceLock } from '../sync/workspace-lock';
 import { renderApp } from '../main';
 import { app, appState } from './state';
 import { isReadOnlySite, scheduleBackgroundSync, refreshDailySyncStatus } from './sync-runtime';
 import { readOnlyDailyActions } from '../daily/views/daily-view';
 import { persistEntryDraft, capturePendingWork, showEntrySaveError } from '../daily/views/daily-entry';
 import { notifyReact } from './react-store';
-export const automaticDateNotice = { pending: false, carried: false, contactsApplied: 0 };
+export const automaticDateNotice = { pending: false, carried: false, contactsApplied: 0, carriedContacts: 0, trades: true, historyVersion: 0 };
+let noticeTimer: number | undefined;
+export function clearCarriedNotice(): void {
+  window.clearTimeout(noticeTimer);
+  automaticDateNotice.carried = false;
+}
+function showCarriedNotice(notice: { contactsApplied: number; carriedContacts: number; trades: boolean }): void {
+  Object.assign(automaticDateNotice, notice, { carried: true });
+  window.clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => { automaticDateNotice.carried = false; notifyReact(); }, 8_000);
+}
+export function canAddDueContacts(): boolean {
+  if (isReadOnlySite()) return false;
+  if (!appState.accountActiveSiteId) return true;
+  return canEditSite(appState.accountSites.find((site) => site.id === appState.accountActiveSiteId)?.role ?? appState.accountActiveSiteRole);
+}
+/** Read-only: earlier drafts that plan work for the open date. Filter with pendingDue before showing. */
+export async function readDueCandidates(): Promise<DueItem[]> {
+  const report = appState.daily.report;
+  return dueCandidates(await loadEarlierDailyDrafts(report.date), report);
+}
+let addingDue = false;
+export async function addDueContact(selected: DueItem): Promise<void> {
+  const epoch = appState.activeSyncEpoch;
+  const date = appState.daily.report.date;
+  const history = automaticDateNotice.historyVersion;
+  const sameWorkspace = () => epoch === appState.activeSyncEpoch && date === appState.daily.report.date && !appState.dateSwitching && !appState.workspaceSwitching && !appState.workspaceLoadError;
+  const current = () => sameWorkspace() && history === automaticDateNotice.historyVersion && canAddDueContacts() && !appState.finalizeInFlight;
+  if (addingDue || !current()) return;
+  addingDue = true;
+  let ownsInert = false;
+  const find = async () => (await readDueCandidates()).find((candidate) => sameScheduled(candidate, selected) && candidate.note === selected.note);
+  try {
+    if (!await find() || !current()) return;
+    let added = false;
+    // A sync pass stores pulled drafts before historyVersion moves, but it holds this lock throughout: re-read inside it.
+    await withWorkspaceLock(async () => {
+      // Lock the page only now: waiting for a slow sync must not stop input.
+      if (current() && !app.inert) { app.inert = true; ownsInert = true; }
+      const item = current() ? await find() : undefined;
+      if (!item || !current()) return;
+      // A pull may have stored this day's draft that the screen has not merged yet; the add must pick its card from that.
+      // Finish pending saves first, so the draft read next is not older than the screen's baseline.
+      if (appState.daily.hasPendingSave) await appState.daily.flush();
+      const seen = appState.daily.report;
+      const saved = await loadDailyDraftForDate(date);
+      if (!current() || appState.daily.report !== seen) return;
+      if (saved) appState.daily.mergeRemote(saved);
+      if (!pendingDue(appState.daily.report, [item]).length) return;
+      await appState.daily.flush((draft) => {
+        // The save may run after a queued one; re-check at write time.
+        if (!current() || !pendingDue(draft, [item]).length) return;
+        draft.tradeSections = applyScheduledItems(draft.tradeSections, [item]).trades;
+        draft.updatedAt = timestamp();
+        added = true;
+      });
+    });
+    if (!added || !sameWorkspace()) return;
+    if (history === automaticDateNotice.historyVersion) showCarriedNotice({ contactsApplied: 1, carriedContacts: 0, trades: false });
+    scheduleBackgroundSync(); await renderApp();
+  } finally {
+    addingDue = false;
+    if (ownsInert && !appState.dateSwitching) app.inert = false;
+    notifyReact();
+  }
+}
 export function activeDailyEditorDialog(): HTMLElement | undefined {
   return [...document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"][aria-modal="true"]')].find((dialog) => {
     const label = dialog.getAttribute('aria-label') ?? dialog.getAttribute('aria-labelledby')?.split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ') ?? '';
@@ -29,7 +97,7 @@ export async function startAutomaticDailyDate(): Promise<void> {
   new MutationObserver(() => { if (automaticDateNotice.pending) void automaticDailyDate.resume(); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'role', 'aria-label', 'aria-labelledby'] });
   await automaticDailyDate.check(true);
 }
-// 手動與自動換日共用同一流程：新日期沒有草稿時帶入前一份的工地、工種、工項、職稱與到期聯絡（ADR-024）。
+// 手動與自動換日共用同一流程：新日期沒有草稿時帶入前一份的工地、工種、工項、職稱（ADR-024）與預定聯絡事項（ADR-026）。
 export async function switchDailyDate(nextDate: string): Promise<void> {
   if (!nextDate || nextDate === appState.daily.report.date || appState.dateSwitching || appState.workspaceSwitching || appState.workspaceLoadError) return;
   appState.dateSwitching = true;
@@ -40,8 +108,7 @@ export async function switchDailyDate(nextDate: string): Promise<void> {
     persistEntryDraft();
     if (!isReadOnlySite()) { capturePendingWork(); await appState.daily.flush(); }
     if (!sameWorkspace()) return;
-    automaticDateNotice.carried = false;
-    automaticDateNotice.contactsApplied = 0;
+    clearCarriedNotice();
     {
       const scope = await loadActiveSharedScope();
       if (!sameWorkspace()) return;
@@ -52,13 +119,11 @@ export async function switchDailyDate(nextDate: string): Promise<void> {
       });
       if (!sameWorkspace()) return;
       appState.daily.replaceReport(prepared.report);
-      if (prepared.carried.length && !isReadOnlySite()) {
-        appState.daily.update(() => { appState.daily.report.tradeSections = prepared.carried; });
+      if ((prepared.carried.length || prepared.carriedContacts.length) && !isReadOnlySite()) {
+        appState.daily.update(() => { appState.daily.report.tradeSections = prepared.carried; appState.daily.report.contacts = prepared.carriedContacts; });
         await appState.daily.flush();
         if (!sameWorkspace()) return;
-        automaticDateNotice.carried = true;
-        automaticDateNotice.contactsApplied = prepared.contactsApplied;
-        window.setTimeout(() => { automaticDateNotice.carried = false; notifyReact(); }, 8_000);
+        showCarriedNotice({ contactsApplied: prepared.contactsApplied, carriedContacts: prepared.carriedContacts.reduce((sum, contact) => sum + contact.items.length, 0), trades: prepared.previousTrades > 0 });
       }
     }
     appState.daily.expandedId = null; appState.dailyBasicsExpanded = false;

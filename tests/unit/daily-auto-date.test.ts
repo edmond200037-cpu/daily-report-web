@@ -3,7 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { createContact, createDailyDraft, createMaterialEntry, createTrade, createWorkItem } from '../../src/domain/daily';
 import { loadDailyDraftForDate, loadEarlierDailyDrafts, loadPreviousDailyDraft, saveDailyDraft } from '../../src/data/daily-repository';
 import { list, put } from '../../src/data/db.js';
-import { applyDueContacts, carryForwardTrades, possibleDuplicateTradeIds, prepareTodayDraft } from '../../src/daily/carry-forward';
+import { applyDueContacts, carryForwardTrades, dueCandidates, pendingDue, possibleDuplicateTradeIds, prepareTodayDraft } from '../../src/daily/carry-forward';
 import { createAutoDateRollover } from '../../src/daily/auto-date';
 import type { SharedScope } from '../../src/domain/shared';
 
@@ -29,8 +29,8 @@ const scheduled = (content = '預定12/12(六)澆置（數量／規格：30方�
 };
 
 describe('預定聯絡事項到期套用', () => {
-  it('讀取全部較早草稿，從非最近的 12/05 草稿新增工種工項，拆出數量且不改來源', async () => {
-    const old = scheduled(); const before = structuredClone(old);
+  it('只從最近一份草稿自動套用，非最近的 12/05 預定改列提示', async () => {
+    const old = scheduled();
     await saveDailyDraft(old);
     await saveDailyDraft(createDailyDraft('site', '工地', '2026-12-11'));
     await saveDailyDraft(scheduled('預定12/12(六)未來來源', '2026-12-13'));
@@ -43,6 +43,16 @@ describe('預定聯絡事項到期套用', () => {
     });
     expect(loadEarlier).toHaveBeenCalledTimes(1);
     expect(result.report.siteNameSnapshot).toBe('工地');
+    expect(result.contactsApplied).toBe(0); expect(result.carried).toEqual([]); expect(result.carriedContacts).toEqual([]);
+    expect(dueCandidates(earlier, result.report)).toMatchObject([{ sourceDate: '2026-12-05', text: '澆置', note: '30方', older: true }]);
+  });
+  it('最近一份草稿的到期預定新增工種工項，拆出數量且不改來源', async () => {
+    const old = scheduled(); const before = structuredClone(old);
+    await saveDailyDraft(old);
+    const result = await prepareTodayDraft('2026-12-12', {
+      loadToday: () => loadDailyDraftForDate('2026-12-12'),
+      loadEarlier: () => loadEarlierDailyDrafts('2026-12-12'),
+    });
     expect(result.contactsApplied).toBe(1); expect(result.carried).toHaveLength(1);
     expect(result.carried[0]).toMatchObject({ tradeTypeId: 'concrete', tradeNameSnapshot: '混凝土', vendorId: 'vendor', vendorNameSnapshot: '乙廠商', status: 'draft', workerCount: '', sortOrder: 0 });
     expect(result.carried[0].workItems[0]).toMatchObject({ taskTextSnapshot: '澆置', note: '30方', sortOrder: 0, startFloorRaw: '', locationTextSnapshot: '' });
@@ -89,6 +99,36 @@ describe('預定聯絡事項到期套用', () => {
   it('其他預定日期、沒有日期、空任務與當天或未來來源均不套用', () => {
     const result = applyDueContacts([], [scheduled('預定12/13(日)澆置'), scheduled('澆置'), scheduled('預定12/12(六)（數量／規格：30方）'), scheduled(undefined, '2026-12-12'), scheduled(undefined, '2026-12-13')], '2026-12-12');
     expect(result).toEqual({ trades: [], contactsApplied: 0 });
+  });
+  it('A7 只帶入未到期項目，今日到期轉施工，無日期與過期忽略，不留空殼', async () => {
+    const old = scheduled('預定12/12(六)未到期', '2026-12-05');
+    const contact = old.contacts[0]; const item = contact.items[0];
+    contact.items = ['預定12/12(六)未到期', '預定12/06(日)今日', '無日期', '預定12/04(五)2026/12/04 過期', '預定2026/02/30 無效日期'].map((content, index) => ({ ...item, id: `task-${index}`, content, sortOrder: index }));
+    contact.items[3].content = '預定2026/12/04(五)過期';
+    old.contacts.push({ ...contact, id: 'empty', sortOrder: 1, items: [{ ...item, id: 'stale', content: '無日期' }] });
+    const before = structuredClone(old);
+    const result = await prepareTodayDraft('2026-12-06', { loadToday: async () => undefined, loadEarlier: async () => [old] });
+    expect(result.carriedContacts).toHaveLength(1);
+    expect(result.carriedContacts[0]).toMatchObject({ tradeTypeId: 'concrete', vendorId: 'vendor', sortOrder: 0 });
+    expect(result.carriedContacts[0].items).toMatchObject([{ content: '預定12/12(六)未到期', sortOrder: 0 }]);
+    expect(result.carriedContacts[0].id).not.toBe(contact.id); expect(result.carriedContacts[0].items[0].id).not.toBe('task-0');
+    expect(result.carried[0].workItems.map((work) => work.taskTextSnapshot)).toEqual(['今日']);
+    expect(old).toEqual(before);
+  });
+  it('A11 略過數日時以來源日期解析，過期的 12/31 不當成隔年', async () => {
+    const old = scheduled('預定12/31(四)澆置', '2026-12-30');
+    const result = await prepareTodayDraft('2027-01-02', { loadToday: async () => undefined, loadEarlier: async () => [old] });
+    expect(result).toMatchObject({ carried: [], contactsApplied: 0, carriedContacts: [] });
+    expect(dueCandidates([old], result.report)).toEqual([]);
+  });
+  it('歷史提示跳過另一個本機工地，同名不同日期並存', () => {
+    const other = scheduled(); other.siteId = 'other'; other.siteNameSnapshot = '別的工地';
+    const target = createDailyDraft('site', '工地', '2026-12-12');
+    expect(dueCandidates([other], target)).toEqual([]);
+    const both = scheduled();
+    both.contacts[0].items.push({ ...both.contacts[0].items[0], id: 'later', content: '預定12/13(日)澆置', sortOrder: 1 });
+    target.contacts = [{ ...both.contacts[0], items: [both.contacts[0].items[1]] }];
+    expect(pendingDue(target, dueCandidates([both], target))).toHaveLength(1);
   });
   it('跨年用來源草稿日期解析 12/30 的預定 01/02', () => {
     const old = scheduled('預定01/02(六)澆置', '2026-12-30'); const before = structuredClone(old);
