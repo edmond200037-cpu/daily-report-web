@@ -1,4 +1,5 @@
 import { mountSettingsPage } from './react-settings-route';
+import { loadSettingsHomeCounts, type SettingsHomeCounts } from './settings-home-counts';
 import { confirmAction } from './react-confirm';
 import { app, appState, memoryReviewState, settingsState, type AppRoute } from './state';
 import { parseRoute, renderApp } from './application';
@@ -17,9 +18,11 @@ bindSettingsChangeEvents();
 bindSettingsFormEvents();
 
 export async function renderSettingsRoute(route: AppRoute, isCurrent: () => boolean): Promise<void> {
+  let counts: SettingsHomeCounts | undefined;
   if (route.module === 'settings' && (route.page === 'home' || route.page === 'memory')) {
-    const candidates = await listMemoryCandidates();
+    const [candidates, loaded] = await Promise.all([listMemoryCandidates(), route.page === 'home' ? loadSettingsHomeCounts() : undefined]);
     if (!isCurrent()) return;
+    counts = loaded;
     appState.memoryCandidates = candidates;
     if (route.page === 'memory') {
       const keys = new Set(candidates.map((row) => row.key));
@@ -32,11 +35,11 @@ export async function renderSettingsRoute(route: AppRoute, isCurrent: () => bool
       }
       memoryReviewState.nextKind = null;
     }
-  } else if (route.module === 'settings') {
+  } else if (route.module === 'settings' && route.page === 'data') {
     settingsState.activeSection = 'backup';
     await refreshSettings();
   }
-  if (isCurrent()) mountSettingsPage();
+  if (isCurrent()) mountSettingsPage(counts);
 }
 
 export async function prepareDailySettings(hash: string): Promise<void> {

@@ -38,6 +38,13 @@ describe('今日首頁導覽契約', () => {
     expect(shell).toContain("label: '← 設定'");
     expect(readFileSync(new URL('../../src/app/react-presentation.tsx', import.meta.url), 'utf8')).toContain("label: '← 今日'");
   });
+  it('設定首頁與首頁顯示子頁分屬兩個路由，子頁返回設定', () => {
+    expect(parseRoute('#settings')).toEqual({ module: 'settings', page: 'home' });
+    expect(parseRoute('#settings/home')).toEqual({ module: 'settings', page: 'home-visibility' });
+    const html = renderToStaticMarkup(<WorkspaceFrame selected="settings" back={{ href: '#settings', label: '← 設定' }}><p>內容</p></WorkspaceFrame>);
+    expect(html).toContain('← 設定');
+    expect(html).not.toContain('← 今日');
+  });
   it('預設與未知 hash 回到 today，舊書籤 #daily 仍進日報', () => {
     expect(parseRoute('')).toEqual({ module: 'today', page: 'main' });
     expect(parseRoute('#nope')).toEqual({ module: 'today', page: 'main' });

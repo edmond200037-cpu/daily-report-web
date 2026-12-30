@@ -46,6 +46,7 @@ let accountLoad: Promise<void> | undefined;
 export function parseRoute(hash: string): AppRoute {
   const normalized = hash || '#today';
   if (normalized === '#settings') return { module: 'settings', page: 'home' };
+  if (normalized === '#settings/home') return { module: 'settings', page: 'home-visibility' };
   if (normalized.startsWith('#settings/daily/')) return { module: 'daily', page: 'settings' };
   if (normalized === '#settings/water') return { module: 'water-level', page: 'settings' };
   if (normalized === '#settings/memory') return { module: 'settings', page: 'memory' };

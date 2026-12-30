@@ -1,10 +1,11 @@
 import { mountContent } from './react-content';
 import { appState } from './state';
 import { useAppVersion } from './react-store';
-import { SettingsHome, MasterSettings, MemoryReview, BackupSettings } from './react-settings';
+import { SettingsHome, HomeVisibilitySettings, MasterSettings, MemoryReview, BackupSettings } from './react-settings';
 import { WaterPointsSettings } from './react-water-points';
 import { AccountRoute } from './react-account';
-function SettingsRoute() {
+import type { SettingsHomeCounts } from './settings-home-counts';
+function SettingsRoute({ counts }: { counts?: SettingsHomeCounts }) {
   useAppVersion();
   const route = appState.renderedRoute;
   if (route?.module === 'account') return <AccountRoute />;
@@ -12,6 +13,7 @@ function SettingsRoute() {
   if (route?.module === 'daily') return <MasterSettings key={location.hash} />;
   if (route?.page === 'memory') return <MemoryReview />;
   if (route?.page === 'data') return <BackupSettings />;
-  return <SettingsHome />;
+  if (route?.page === 'home-visibility') return <HomeVisibilitySettings key={appState.accountActiveSiteId ?? 'local'} />;
+  return <SettingsHome counts={counts} />;
 }
-export function mountSettingsPage() { mountContent(<SettingsRoute />); }
+export function mountSettingsPage(counts?: SettingsHomeCounts) { mountContent(<SettingsRoute counts={counts} />); }

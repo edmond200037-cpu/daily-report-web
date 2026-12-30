@@ -1,8 +1,13 @@
 import { TradeSettings } from './react-settings-trades';
 import { MaterialsSettings } from './react-settings-materials';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ToggleButton } from '@astryxdesign/core/ToggleButton';
-import { DEFAULT_HOME_VISIBILITY, loadHomeVisibility, saveHomeVisibility, type HomeVisibility } from '../today/home-visibility';
+import { useEffect, useRef, useState, type ReactNode, type SVGProps } from 'react';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Grid } from '@astryxdesign/core/Grid';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Link } from '@astryxdesign/core/Link';
+import { Icon } from '@astryxdesign/core/Icon';
+import type { SettingsHomeCounts } from './settings-home-counts';
+import { effectiveHomeVisibility, loadHomeVisibility, saveHomeVisibility, type HomeVisibility } from '../today/home-visibility';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
@@ -30,32 +35,95 @@ export function SettingsFrame({ title, children, showReadOnlyNotice = false }: {
   </VStack>;
 }
 const homeVisibilityItems: Array<[keyof HomeVisibility, string]> = [['daily', '施工日報'], ['safetyCard', '職安卡'], ['water', '水位'], ['finalize', '定稿複製']];
-function HomeVisibilitySettings() {
-  const [value, setValue] = useState<HomeVisibility>(DEFAULT_HOME_VISIBILITY);
-  useEffect(() => { let alive = true; void loadHomeVisibility().then((next) => { if (alive) setValue(next); }); return () => { alive = false; }; }, []);
-  const toggle = (key: keyof HomeVisibility, on: boolean) => { const next = { ...value, [key]: on }; setValue(next); void saveHomeVisibility(next); };
-  return <VStack gap={2} data-settings-home-visibility="true">
-    {homeVisibilityItems.map(([key, label]) => {
-      const locked = !value.daily && (key === 'safetyCard' || key === 'finalize');
-      return <VStack key={key} gap={1}>
-        <ToggleButton label={label} size="lg" isPressed={value[key] && !locked} isDisabled={locked} onPressedChange={(on) => toggle(key, on)} />
-        {locked && <Text>需先開啟施工日報</Text>}
-      </VStack>;
-    })}
-  </VStack>;
+export function HomeVisibilitySettings() {
+  const [value, setValue] = useState<HomeVisibility | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { let alive = true; void loadHomeVisibility().then((next) => { if (alive) setValue(next); }).catch(() => { if (alive) setError('無法讀取首頁顯示設定，請重新載入。'); }); return () => { alive = false; }; }, []);
+  const toggle = (key: keyof HomeVisibility, on: boolean) => {
+    if (!value) return;
+    const next = { ...value, [key]: on };
+    setValue(next); setError('');
+    void saveHomeVisibility(next).catch(() => { setValue(value); setError('儲存失敗，請重試。'); });
+  };
+  const shown = value && effectiveHomeVisibility(value);
+  return <SettingsFrame title="首頁顯示">
+    <Text color="secondary">選「今日待辦」要出現哪幾項。</Text>
+    {error && <Text role="alert">{error}</Text>}
+    <VStack gap={0} data-settings-home-visibility="true">
+      {homeVisibilityItems.map(([key, label]) => {
+        const locked = !!value && !value.daily && (key === 'safetyCard' || key === 'finalize');
+        const on = !!shown?.[key];
+        return <VStack key={key} style={{ borderBlockEnd: rule }}>
+          {/* 整列包成 label：點任何位置都只觸發開關一次。 */}
+          <HStack as="label" gap={3} align="center" paddingBlock={3} data-home-visibility-row={key}>
+            <Text id={`home-visibility-${key}`} style={{ flex: 1 }}>{label}</Text>
+            <Text color="secondary">{on ? '顯示' : '隱藏'}</Text>
+            <Switch label={label} isLabelHidden value={on} isDisabled={!value || locked} aria-labelledby={`home-visibility-${key}`} aria-describedby={locked ? `home-visibility-${key}-locked` : undefined} onChange={(next) => toggle(key, next)} />
+          </HStack>
+          {locked && <Text id={`home-visibility-${key}-locked`} type="supporting" color="secondary">需先開啟施工日報</Text>}
+        </VStack>;
+      })}
+    </VStack>
+  </SettingsFrame>;
 }
-export function SettingsHome() {
+const rule = 'thin solid var(--color-border)';
+type Glyph = (props: SVGProps<SVGSVGElement>) => ReactNode;
+const glyph = (path: ReactNode): Glyph => (props) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" {...props}>{path}</svg>;
+const gridCells: Array<{ key: keyof SettingsHomeCounts; name: string; unit: string; href: string; icon: Glyph }> = [
+  { key: 'trades', name: '工種・廠商', unit: '工種', href: '#settings/daily/trade-tasks', icon: glyph(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5a6.5 6.5 0 0 1 3.5 5.5" /></>) },
+  { key: 'locations', name: '位置', unit: '個', href: '#settings/daily/locations', icon: glyph(<><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>) },
+  { key: 'materials', name: '材料', unit: '類', href: '#settings/daily/materials', icon: glyph(<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9" />) },
+  { key: 'templates', name: '特殊事項', unit: '則', href: '#settings/daily/templates', icon: glyph(<path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6" />) },
+  { key: 'water', name: '水位井位', unit: '井', href: '#settings/water', icon: glyph(<path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3z" />) },
+  { key: 'sites', name: '工地名稱', unit: '個', href: '#settings/daily/sites', icon: glyph(<path d="M4 21V5l8-2v18M12 9h8v12M2 21h20M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2" />) },
+];
+const occasionalLinks: Array<{ name: string; href: string; icon: Glyph }> = [
+  { name: '共用工地', href: '#settings/account', icon: glyph(<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" /></>) },
+  { name: '同步', href: '#settings/debug', icon: glyph(<path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4" />) },
+  { name: '備份', href: '#settings/data', icon: glyph(<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 16v4h16v-4" />) },
+  { name: '首頁顯示', href: '#settings/home', icon: glyph(<path d="M3 11 12 4l9 7M5 10v10h14V10" />) },
+];
+export function SettingsHome({ counts }: { counts?: SettingsHomeCounts }) {
   const site = appState.accountSites.find((row) => row.id === appState.accountActiveSiteId);
+  const candidates = appState.memoryCandidates.length;
+  const pending = appState.accountPendingCount;
   return <SettingsFrame title="設定" showReadOnlyNotice>
-    <List hasDividers><ListItem label={site?.name ?? '本機模式'} description={appState.accountAuth.user ? `待同步 ${appState.accountPendingCount} 筆` : '登入後可共用工地'} href="#settings/account" />
-      <ListItem label={`記憶審核（${appState.memoryCandidates.length} 筆待處理）`} href="#settings/memory" /></List>
-    <Heading level={2}>首頁顯示</Heading>
-    <HomeVisibilitySettings />
-    <Heading level={2}>主檔</Heading>
-    <List hasDividers>{sectionLabels.map(([key, label]) => <ListItem key={key} label={label} href={`#settings/daily/${key}`} />)}<ListItem label="水位井位" href="#settings/water" /></List>
-    <Heading level={2}>資料與協作</Heading>
-    <List hasDividers>{[['data', '備份與還原'], ['account', '多人共編'], ['debug', '同步']].map(([key, label]) => <ListItem key={key} label={label} href={`#settings/${key}`} />)}</List>
-    <Text>版本 {APP_VERSION}</Text>
+    {candidates > 0 && <Link href="#settings/memory" color="inherit" display="block" style={{ display: 'block', border: 'thin solid var(--color-accent)', borderRadius: 'var(--radius-element)', background: 'var(--color-accent-muted)' }}>
+      <HStack gap={3} align="center" paddingBlock={3} paddingInline={3}>
+        <Text aria-hidden style={{ color: 'var(--color-accent)' }}>●</Text><Text style={{ flex: 1 }}>{candidates} 筆新詞等你確認</Text><Text aria-hidden>›</Text>
+      </HStack>
+    </Link>}
+    <Grid columns={2} gap={0} data-settings-grid="true" style={{ borderBlockStart: rule }}>
+      {gridCells.map((cell, index) => {
+        const amount = `${counts?.[cell.key] ?? '—'} ${cell.unit}`;
+        return <Link key={cell.key} href={cell.href} label={`${cell.name}，${amount}`} color="inherit" display="block" style={{ display: 'block', minWidth: 0, borderBlockEnd: rule, borderInlineEnd: index % 2 ? undefined : rule }}>
+          <VStack gap={1} paddingBlock={3} paddingInline={3}>
+            <Icon icon={cell.icon} size="lg" style={{ color: cell.key === 'water' ? 'var(--color-info)' : 'var(--color-accent)' }} />
+            <Text weight="semibold">{cell.name}</Text>
+            <Text type="supporting" color="secondary">{amount}</Text>
+          </VStack>
+        </Link>;
+      })}
+    </Grid>
+    <VStack gap={1}>
+      <Heading level={4} accessibilityLevel={2}>偶爾才用</Heading>
+      <Grid columns={4} gap={2}>
+        {occasionalLinks.map((link) => <Link key={link.href} href={link.href} color="inherit" display="block" style={{ display: 'block', minWidth: 0, borderRadius: 'var(--radius-element)', background: 'var(--color-background-muted)' }}>
+          <VStack gap={1} align="center" paddingBlock={2}>
+            <Icon icon={link.icon} size="lg" color="secondary" />
+            <Text type="supporting">{link.name}</Text>
+          </VStack>
+        </Link>)}
+      </Grid>
+    </VStack>
+    <VStack gap={0}>
+      <HStack gap={1} justify="between" align="start" wrap="wrap" data-settings-status="true">
+        <Text type="supporting" style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{site?.name ?? '本機模式'}</Text>
+        <Text type="supporting" style={{ flexShrink: 0 }}>待同步 {pending} 筆{pending > 0 && '（未同步）'}</Text>
+      </HStack>
+      {!appState.accountAuth.user && <Text type="supporting" color="secondary">登入後可共用工地</Text>}
+      <Text type="supporting" color="secondary">版本 {APP_VERSION}</Text>
+    </VStack>
   </SettingsFrame>;
 }
 type NameRow = { id: string; name: string; buildingRaw?: string; startFloorRaw?: string; endFloorRaw?: string };
