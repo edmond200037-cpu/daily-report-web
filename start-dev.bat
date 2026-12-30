@@ -22,11 +22,25 @@ if not exist "node_modules\.bin\vite.cmd" (
     )
 )
 
+set "NODE_MAJOR="
+for /f "tokens=1 delims=." %%v in ('node -v 2^>nul') do set "NODE_MAJOR=%%v"
+set "DEV_NODE=node"
+if not "%NODE_MAJOR%"=="v22" (
+    echo Using Node 22 via npx. The first run requires an internet connection to download Node 22.
+    call npx -y -p node@22 node -v
+    if errorlevel 1 (
+        echo Failed to prepare Node 22.
+        pause
+        exit /b 1
+    )
+    set "DEV_NODE=npx -y -p node@22 node"
+)
+
 rem Stop an older Vite dev server of THIS folder still holding the port (never touches other checkouts).
 powershell -NoProfile -Command "$here=(Get-Location).Path; Get-NetTCPConnection -LocalPort %DEV_PORT% -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_.OwningProcess); if ($p -and $p.CommandLine -like '*vite*' -and $p.CommandLine -like ('*' + $here + '*')) { Stop-Process -Id $p.ProcessId -Force } }"
-timeout /t 1 /nobreak >nul
+"%SystemRoot%\System32\timeout.exe" /t 1 /nobreak >nul
 
-start "Daily Report - %DEV_PORT%" /D "%~dp0" cmd /k "call npm.cmd run dev -- --host %DEV_HOST% --port %DEV_PORT% --strictPort"
+start "Daily Report - %DEV_PORT%" /D "%CD%" cmd /k %DEV_NODE% "%CD%\node_modules\vite\bin\vite.js" --host %DEV_HOST% --port %DEV_PORT% --strictPort
 
 rem Wait until Vite is ready instead of relying on a fixed delay.
 set /a WAIT_RETRIES=30
@@ -35,7 +49,7 @@ curl.exe -fsS --max-time 1 "http://%DEV_HOST%:%DEV_PORT%/" >nul 2>&1
 if not errorlevel 1 goto open_daily_report
 set /a WAIT_RETRIES-=1
 if %WAIT_RETRIES% LEQ 0 goto vite_timeout
-timeout /t 1 /nobreak >nul
+"%SystemRoot%\System32\timeout.exe" /t 1 /nobreak >nul
 goto wait_for_vite
 
 :open_daily_report
